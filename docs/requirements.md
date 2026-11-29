@@ -20,10 +20,12 @@
 | FR-08 ★ | Every court has its own ticket numbers, shown as a code such as C1-011. | Must | **Yes** | Built (Week 3) |
 | FR-09 | A player who is on several courts can see all their active tickets and cannot hold two active tickets on the same court. | Should | **Yes** | Built (Week 3) |
 | FR-10 | My place updates by itself and shows when the group is called, without a refresh. | Must | No | Built (Week 3) |
-| FR-11 | An organizer can add, rename and switch off a court. | Must | **Yes** | This week |
-| FR-12 | An organizer can delete a ticket created by mistake. | Should | **Yes** | This week |
-| FR-13 ★ | An organizer can see how many groups left before being served, per court, per day. | Should | **Yes** | Later |
+| FR-11 | An organizer can add, rename and switch off a court. | Must | **Yes** | Built (Week 4) |
+| FR-12 | An organizer can delete a ticket created by mistake. | Should | **Yes** | Built (Week 4) |
+| FR-13 ★ | An organizer can see how many groups left before being served, per court, per day. | Should | **Yes** | This week |
 | FR-14 | A player can switch the page to a larger text size. | Could | No | Later |
+| FR-15 | An organizer can open a Reports page with a daily summary (joined, served, no show, left) and today's tickets and average wait for every court. | Should | **Yes** | This week |
+| FR-16 | Other apps can join a line, read tickets and change their status through a documented JSON API that follows the same rules as the web pages. | Must | **Yes** | This week |
 
 ## Non-functional requirements
 
@@ -35,6 +37,7 @@
 | NFR-04 | Every screen scores 90 or higher in the Lighthouse accessibility check. | Accessibility | Must |
 | NFR-05 | No password or secret key is stored in the repository. | Security | Must |
 | NFR-06 | Status text keeps a contrast ratio of at least 4.5 to 1 so it stays readable in sunlight. | Accessibility | Should |
+| NFR-07 | Two organizers who press Call next at the same moment never call the same group. | Data integrity | Must |
 
 ## MVP
 
