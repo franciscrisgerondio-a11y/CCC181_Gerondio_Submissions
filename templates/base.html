@@ -16,47 +16,46 @@
   <a class="visually-hidden-focusable" href="#main">Skip to main content</a>
 
   <header class="site-header">
-    <nav class="navbar navbar-expand-md" aria-label="Main">
-      <div class="container">
-        <a class="navbar-brand brand" href="{{ url_for('index') }}">
-          <svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true">
-            <circle cx="20" cy="20" r="20" fill="#146650"/>
-            <rect x="9" y="12" width="5" height="16" rx="2.5" fill="#D9F99D" transform="rotate(-12 11.5 20)"/>
-            <rect x="17.5" y="9" width="5" height="22" rx="2.5" fill="#D9F99D" transform="rotate(-12 20 20)"/>
-            <rect x="26" y="12" width="5" height="16" rx="2.5" fill="#D9F99D" transform="rotate(-12 28.5 20)"/>
-          </svg>
-          PivotPB
-        </a>
-        <button class="navbar-toggler" type="button" data-bs-toggle="collapse"
-                data-bs-target="#mainNav" aria-controls="mainNav"
-                aria-expanded="false" aria-label="Toggle navigation">
-          <span class="navbar-toggler-icon"></span>
-        </button>
-        <div class="collapse navbar-collapse" id="mainNav">
-          <ul class="navbar-nav pill-nav mx-md-auto mt-3 mt-md-0">
-            <li class="nav-item">
-              <a class="nav-link {% if request.endpoint in ('join_form', 'join') %}active{% endif %}"
-                 {% if request.endpoint in ('join_form', 'join') %}aria-current="page"{% endif %}
-                 href="{{ url_for('join_form') }}">Join</a>
-            </li>
-            <li class="nav-item">
-              {% if my_place_id %}
-                <a class="nav-link {% if request.endpoint == 'ticket' %}active{% endif %}"
-                   {% if request.endpoint == 'ticket' %}aria-current="page"{% endif %}
-                   href="{{ url_for('ticket', ticket_id=my_place_id) }}">My place</a>
-              {% else %}
-                <span class="nav-link disabled" aria-disabled="true">My place</span>
-              {% endif %}
-            </li>
-            <li class="nav-item">
-              <a class="nav-link {% if request.endpoint == 'staff_dashboard' %}active{% endif %}"
-                 {% if request.endpoint == 'staff_dashboard' %}aria-current="page"{% endif %}
-                 href="{{ url_for('staff_dashboard') }}">Staff</a>
-            </li>
-          </ul>
-        </div>
-      </div>
-    </nav>
+    <div class="container header-inner">
+      <a class="brand" href="{{ url_for('index') }}">
+        <svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true">
+          <circle cx="20" cy="20" r="20" fill="#146650"/>
+          <rect x="9" y="12" width="5" height="16" rx="2.5" fill="#D9F99D" transform="rotate(-12 11.5 20)"/>
+          <rect x="17.5" y="9" width="5" height="22" rx="2.5" fill="#D9F99D" transform="rotate(-12 20 20)"/>
+          <rect x="26" y="12" width="5" height="16" rx="2.5" fill="#D9F99D" transform="rotate(-12 28.5 20)"/>
+        </svg>
+        PivotPB
+      </a>
+
+      {% if game %}
+      <nav class="tabs-nav" aria-label="Game pages">
+        <ul class="pill-nav">
+          <li class="nav-item">
+            <a class="nav-link {% if request.endpoint in ('join_form', 'join') %}active{% endif %}"
+               {% if request.endpoint in ('join_form', 'join') %}aria-current="page"{% endif %}
+               href="{{ url_for('join_form') }}">Join</a>
+          </li>
+          <li class="nav-item">
+            {% if my_place_id %}
+              <a class="nav-link {% if request.endpoint == 'ticket' %}active{% endif %}"
+                 {% if request.endpoint == 'ticket' %}aria-current="page"{% endif %}
+                 href="{{ url_for('ticket', ticket_id=my_place_id) }}">My place</a>
+            {% else %}
+              <span class="nav-link disabled" aria-disabled="true">My place</span>
+            {% endif %}
+          </li>
+          {% if is_staff %}
+          <li class="nav-item">
+            <a class="nav-link {% if request.endpoint in ('staff_dashboard', 'services_list') %}active{% endif %}"
+               {% if request.endpoint in ('staff_dashboard', 'services_list') %}aria-current="page"{% endif %}
+               href="{{ url_for('staff_dashboard') }}">Staff</a>
+          </li>
+          {% endif %}
+        </ul>
+      </nav>
+      <span class="code-chip code-chip-sm game-chip"><span class="visually-hidden">Game code </span><span aria-hidden="true">Game</span> {{ game.code }}</span>
+      {% endif %}
+    </div>
   </header>
 
   <main id="main" class="container py-4 py-md-5 flex-grow-1">
@@ -69,14 +68,34 @@
       {% endfor %}
     {% endwith %}
 
+    {% if game %}
     <div id="my-tickets-live" aria-live="polite"
          data-url="{{ url_for('my_tickets_partial', current=current_ticket_id) }}"
          data-poll="{{ 'true' if has_tickets else 'false' }}">
       {% include "_my_tickets.html" %}
     </div>
+    {% endif %}
 
     {% block content %}{% endblock %}
   </main>
+
+  <div class="modal fade" id="confirm-modal" tabindex="-1" aria-labelledby="confirm-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content confirm-modal-content">
+        <div class="modal-header border-0 pb-0">
+          <h2 class="modal-title card-title-pb" id="confirm-title">Are you sure?</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <p id="confirm-message" class="mb-0"></p>
+        </div>
+        <div class="modal-footer border-0 pt-0">
+          <button type="button" class="btn btn-ghost" id="confirm-cancel" data-bs-dismiss="modal">Cancel</button>
+          <button type="button" class="btn btn-danger-pb" id="confirm-ok">Yes, delete</button>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <footer class="border-top py-3 text-center small site-footer">
     PivotPB · CCC181

@@ -77,7 +77,7 @@
                           class="dropdown-item court-item {% if ns.selected and ns.selected.id == s.id %}active{% endif %}"
                           data-value="{{ s.id }}" data-name="{{ s.name }}" data-wait="{{ wait_text }}"
                           aria-current="{{ 'true' if ns.selected and ns.selected.id == s.id else 'false' }}">
-                    <span class="court-index" aria-hidden="true">0{{ s.id }}</span>
+                    <span class="court-index" aria-hidden="true">{{ '%02d'|format(s.number) }}</span>
                     <span class="court-name">{{ s.name }}</span>
                     <span class="court-wait">{{ wait_text }}</span>
                     <span class="court-radio" aria-hidden="true"></span>

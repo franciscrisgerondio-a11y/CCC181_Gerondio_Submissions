@@ -1,15 +1,18 @@
 import os
 import uuid
 from datetime import timedelta, timezone
+from functools import wraps
 
 from dotenv import load_dotenv
-from flask import (Flask, abort, flash, redirect, render_template, request,
-                   session, url_for)
+from flask import (Flask, abort, flash, g, has_request_context, redirect,
+                   render_template, request, session, url_for)
 from flask_migrate import Migrate
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import joinedload, selectinload
 
-from models import Court, Ticket, Visitor, db
+from codes import looks_like_code, new_code
+from models import Court, Game, GameStaff, Ticket, Visitor, db
 
 load_dotenv()
 
@@ -38,7 +41,7 @@ PH_TIME = timezone(timedelta(hours=8))  # Philippine time has no daylight saving
 # ---------- helpers ----------
 
 def ticket_code(t):
-    return f"C{t.court_id}-{t.number:03d}"
+    return f"C{t.court.number}-{t.number:03d}"
 
 
 @app.template_filter("ticket_code")
@@ -58,27 +61,48 @@ def local_time(value):
 
 
 def all_courts():
-    return db.session.scalars(db.select(Court).order_by(Court.id)).all()
+    """Every court of the current game."""
+    stmt = (db.select(Court).filter_by(game_id=g.game.id, deleted_at=None)
+            .order_by(Court.number))
+    return db.session.scalars(stmt).all()
 
 
 def active_courts():
-    stmt = db.select(Court).filter_by(active=True).order_by(Court.id)
+    stmt = (db.select(Court).filter_by(game_id=g.game.id, active=True, deleted_at=None)
+            .order_by(Court.number))
     return db.session.scalars(stmt).all()
 
 
 def courts_with_counts():
     """Each active court with how many groups are waiting, counted by the database."""
     stmt = (db.select(Ticket.court_id, func.count())
-            .where(Ticket.status == "waiting")
+            .join(Court, Court.id == Ticket.court_id)
+            .where(Court.game_id == g.game.id, Ticket.status == "waiting")
             .group_by(Ticket.court_id))
     counts = dict(db.session.execute(stmt).all())
-    return [{"id": c.id, "name": c.name, "waiting": counts.get(c.id, 0)}
-            for c in active_courts()]
+    return [{"id": c.id, "number": c.number, "name": c.name,
+             "waiting": counts.get(c.id, 0)} for c in active_courts()]
 
 
 def waiting_total():
-    stmt = db.select(func.count()).select_from(Ticket).where(Ticket.status == "waiting")
+    stmt = (db.select(func.count()).select_from(Ticket)
+            .join(Court, Court.id == Ticket.court_id)
+            .where(Court.game_id == g.game.id, Ticket.status == "waiting"))
     return db.session.scalar(stmt)
+
+
+def game_court_or_404(court_id):
+    court = db.session.get(Court, court_id) if court_id else None
+    if court is None or court.game_id != g.game.id or court.deleted_at is not None:
+        abort(404)
+    return court
+
+
+def game_ticket_or_404(ticket_id):
+    t = db.session.get(Ticket, ticket_id)
+    if t is None or t.court.game_id != g.game.id:
+        abort(404)
+    return t
 
 
 def people_ahead(t):
@@ -93,21 +117,116 @@ def people_ahead(t):
 
 def current_visitor():
     """The visitor for this browser, found through the token in its cookie."""
+    if "visitor" in g:
+        return g.visitor
+    visitor = None
     try:
         token = uuid.UUID(session.get("visitor_token", ""))
+        visitor = db.session.scalar(db.select(Visitor).filter_by(token=token))
     except (ValueError, TypeError, AttributeError):
-        return None
-    return db.session.scalar(db.select(Visitor).filter_by(token=token))
+        pass
+    g.visitor = visitor
+    return visitor
+
+
+def ensure_visitor():
+    """Find this browser's visitor row, or create it and remember its token."""
+    visitor = current_visitor()
+    if visitor is None:
+        visitor = Visitor()
+        db.session.add(visitor)
+        db.session.commit()
+        session["visitor_token"] = str(visitor.token)
+        g.visitor = visitor
+    return visitor
 
 
 def my_tickets():
-    """Every ticket this browser has created, oldest first."""
+    """Every ticket this browser has created in the current game, oldest first."""
     visitor = current_visitor()
-    if visitor is None:
+    if visitor is None or g.get("game") is None:
         return []
-    stmt = (db.select(Ticket).where(Ticket.visitor_id == visitor.id)
+    stmt = (db.select(Ticket).join(Court, Court.id == Ticket.court_id)
+            .where(Ticket.visitor_id == visitor.id, Court.game_id == g.game.id)
+            .options(joinedload(Ticket.court))
             .order_by(Ticket.created_at, Ticket.id))
     return db.session.scalars(stmt).all()
+
+
+# ---------- games and access ----------
+
+def is_owner(game, visitor):
+    return visitor is not None and game.owner_id == visitor.id
+
+
+def is_staff(game, visitor):
+    """The owner and every browser that joined with the staff code."""
+    if visitor is None:
+        return False
+    if is_owner(game, visitor):
+        return True
+    return db.session.get(GameStaff, (game.id, visitor.id)) is not None
+
+
+def my_games(visitor):
+    """Games this browser created, helps run or has a ticket in, newest first."""
+    if visitor is None:
+        return []
+    staff_ids = db.select(GameStaff.game_id).where(GameStaff.visitor_id == visitor.id)
+    ticket_game_ids = (db.select(Court.game_id)
+                       .join(Ticket, Ticket.court_id == Court.id)
+                       .where(Ticket.visitor_id == visitor.id))
+    stmt = (db.select(Game)
+            .where(or_(Game.owner_id == visitor.id, Game.id.in_(staff_ids),
+                       Game.id.in_(ticket_game_ids)))
+            .order_by(Game.created_at.desc(), Game.id.desc()))
+    games = db.session.scalars(stmt).all()
+    staff_set = set(db.session.scalars(staff_ids).all())
+    return [{"game": gm,
+             "owner": gm.owner_id == visitor.id,
+             "staff": gm.owner_id == visitor.id or gm.id in staff_set}
+            for gm in games]
+
+
+@app.url_value_preprocessor
+def load_game(endpoint, values):
+    """Every /g/<code>/... page belongs to one game. An unknown code is a 404.
+    The code is taken out of the arguments, so views read the game from g.game."""
+    g.game = None
+    code = values.pop("code", None) if values else None
+    if code is not None:
+        g.game = db.session.scalar(db.select(Game).filter_by(code=code))
+        if g.game is None:
+            abort(404)
+
+
+@app.url_defaults
+def keep_game_code(endpoint, values):
+    """Inside a game, url_for fills in the game code so templates stay short."""
+    if "code" in values or not has_request_context():
+        return
+    game = g.get("game")
+    if game is not None and app.url_map.is_endpoint_expecting(endpoint, "code"):
+        values["code"] = game.code
+
+
+def staff_only(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if not is_staff(g.game, current_visitor()):
+            flash("That page is for staff. Join this game as staff with a staff code.", "warning")
+            return redirect(url_for("join_game_code", role="staff"))
+        return view(*args, **kwargs)
+    return wrapped
+
+
+def owner_only(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if not is_owner(g.game, current_visitor()):
+            abort(403)
+        return view(*args, **kwargs)
+    return wrapped
 
 
 def card(t):
@@ -160,16 +279,26 @@ def staff_data():
     if selected not in [c.id for c in courts]:
         selected = None
 
-    # One query for every active ticket, in the order groups joined.
-    stmt = (db.select(Ticket).where(Ticket.status.in_(ACTIVE))
+    # One query for every active ticket of this game, in the order groups joined.
+    stmt = (db.select(Ticket)
+            .where(Ticket.court_id.in_([c.id for c in courts]),
+                   Ticket.status.in_(ACTIVE))
+            .options(selectinload(Ticket.court))
             .order_by(Ticket.court_id, Ticket.number))
     active = db.session.scalars(stmt).all()
+
+    # How many tickets each court has ever had, so the delete warning can be exact.
+    stmt = (db.select(Ticket.court_id, func.count())
+            .where(Ticket.court_id.in_([c.id for c in courts]))
+            .group_by(Ticket.court_id))
+    history = dict(db.session.execute(stmt).all())
 
     all_data = []
     for c in courts:
         queue = [t for t in active if t.court_id == c.id]
         all_data.append({"service": c, "tickets": queue,
-                         "waiting": sum(1 for t in queue if t.status == "waiting")})
+                         "waiting": sum(1 for t in queue if t.status == "waiting"),
+                         "total": history.get(c.id, 0)})
     shown = [c for c in all_data if selected in (None, c["service"].id)]
     return {"all_courts": all_data, "shown": shown, "selected": selected}
 
@@ -195,32 +324,95 @@ def inject_nav():
               or (active[-1] if active else None)
               or (mine[-1] if mine else None))
 
-    return {"my_active": [card(t) for t in active],
+    visitor = current_visitor()
+    game = g.get("game")
+    return {"game": game,
+            "is_staff": game is not None and is_staff(game, visitor),
+            "is_owner": game is not None and is_owner(game, visitor),
+            "my_active": [card(t) for t in active],
             "current_ticket_id": current,
             "my_place_id": target.id if target else None,
             "has_tickets": bool(mine)}
 
 
-# ---------- player routes ----------
+# ---------- start: create a game or join one ----------
+
+ROLES = ("player", "staff")
+
 
 @app.route("/")
 def index():
-    return render_template("index.html")
+    return render_template("index.html", games=my_games(current_visitor()))
 
 
-@app.get("/join")
+@app.post("/games")
+def create_game():
+    """Create a game. The browser that presses Create game becomes its owner."""
+    visitor = ensure_visitor()
+    for _ in range(5):
+        game = Game(code=new_code(), owner=visitor)
+        game.courts = [Court(number=n, name=f"Court {n}") for n in (1, 2, 3)]
+        db.session.add(game)
+        try:
+            db.session.commit()
+        except IntegrityError:  # the random code was already taken, try another
+            db.session.rollback()
+            continue
+        flash(f"Game created. Players join with the code {game.code}.", "success")
+        return redirect(url_for("staff_dashboard", code=game.code))
+    flash("Could not create a game. Please try again.", "danger")
+    return redirect(url_for("index"))
+
+
+@app.get("/join-game")
+def join_game_role():
+    return render_template("join_role.html")
+
+
+@app.route("/join-game/<role>", methods=["GET", "POST"])
+def join_game_code(role):
+    if role not in ROLES:
+        abort(404)
+    error, value = None, ""
+    if request.method == "POST":
+        value = request.form.get("code", "").strip()
+        if not looks_like_code(value):
+            error = "A code has 8 letters and numbers."
+        else:
+            column = Game.code if role == "player" else Game.staff_code
+            game = db.session.scalar(db.select(Game).where(column == value))
+            if game is None:
+                error = "No game matches that code. Check it and try again."
+            elif role == "player":
+                return redirect(url_for("join_form", code=game.code))
+            else:
+                visitor = ensure_visitor()
+                if not is_staff(game, visitor):
+                    db.session.add(GameStaff(game_id=game.id, visitor_id=visitor.id))
+                    db.session.commit()
+                flash("You can now help run this game.", "success")
+                return redirect(url_for("staff_dashboard", code=game.code))
+    return render_template("join_code.html", role=role, error=error,
+                           value=value), (400 if error else 200)
+
+
+# ---------- player routes ----------
+
+@app.get("/g/<code>/join")
 def join_form():
     return render_template("join.html", services=courts_with_counts(),
                            waiting_total=waiting_total(), form={}, errors={})
 
 
-@app.post("/join")
+@app.post("/g/<code>/join")
 def join():
     form = request.form
     name = form.get("name", "").strip()
     service_id = form.get("service_id", type=int)
     players = form.get("players", type=int)
     court = db.session.get(Court, service_id) if service_id else None
+    if court is not None and (court.game_id != g.game.id or court.deleted_at is not None):
+        court = None  # a court from another game, or a deleted one, is the same as no court
 
     errors = {}
     if not name:
@@ -238,13 +430,7 @@ def join():
                                waiting_total=waiting_total(),
                                form=form, errors=errors), 400
 
-    # Find this browser's visitor row, or create it and remember its token.
-    visitor = current_visitor()
-    if visitor is None:
-        visitor = Visitor()
-        db.session.add(visitor)
-        db.session.commit()
-        session["visitor_token"] = str(visitor.token)
+    visitor = ensure_visitor()
 
     for _ in range(3):
         # One active ticket per court for each browser. This also stops double taps.
@@ -279,35 +465,34 @@ def join():
                            waiting_total=waiting_total(), form=form, errors={}), 409
 
 
-@app.get("/queue/<int:ticket_id>")
+@app.get("/g/<code>/queue/<int:ticket_id>")
 def ticket(ticket_id):
-    t = db.get_or_404(Ticket, ticket_id)
+    t = game_ticket_or_404(ticket_id)
     visitor = current_visitor()
     return render_template("ticket.html", ticket=t, service=t.court,
                            view=describe(t),
                            is_owner=visitor is not None and t.visitor_id == visitor.id)
 
 
-@app.get("/queue/<int:ticket_id>/status.json")
+@app.get("/g/<code>/queue/<int:ticket_id>/status.json")
 def ticket_status(ticket_id):
     """Small JSON route that My place polls. Week 6 turns this into a REST API."""
-    t = db.get_or_404(Ticket, ticket_id)
-    return describe(t)
+    return describe(game_ticket_or_404(ticket_id))
 
 
-@app.get("/api/courts")
+@app.get("/g/<code>/api/courts")
 def courts_json():
     return {"courts": courts_with_counts(), "waiting_total": waiting_total()}
 
 
-@app.get("/partials/my-tickets")
+@app.get("/g/<code>/partials/my-tickets")
 def my_tickets_partial():
     return render_template("_my_tickets.html")
 
 
-@app.post("/queue/<int:ticket_id>/leave")
+@app.post("/g/<code>/queue/<int:ticket_id>/leave")
 def leave(ticket_id):
-    t = db.get_or_404(Ticket, ticket_id)
+    t = game_ticket_or_404(ticket_id)
     visitor = current_visitor()
     if visitor is None or t.visitor_id != visitor.id:
         abort(403)
@@ -321,24 +506,45 @@ def leave(ticket_id):
     others = [x for x in my_tickets() if x.status in ACTIVE]
     if others:
         return redirect(url_for("ticket", ticket_id=others[-1].id))
-    return redirect(url_for("index"))
+    return redirect(url_for("join_form"))
 
 
-# ---------- staff routes (login comes in a later week) ----------
+# ---------- staff routes (only the owner and invited staff) ----------
 
-@app.get("/staff")
+@app.get("/g/<code>/staff")
+@staff_only
 def staff_dashboard():
     return render_template("staff.html", services=all_courts(), **staff_data())
 
 
-@app.get("/staff/live")
+@app.get("/g/<code>/staff/live")
+@staff_only
 def staff_live():
     return render_template("_staff_live.html", **staff_data())
 
 
-@app.post("/staff/tickets/<int:ticket_id>/delete")
+@app.post("/g/<code>/staff/invite")
+@owner_only
+def staff_invite():
+    """Make a new staff code. Only the owner can, and the old code stops working."""
+    for _ in range(5):
+        g.game.staff_code = new_code()
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            continue
+        flash("New staff code ready. Share it only with people who should run this game.",
+              "success")
+        return redirect(url_for("staff_dashboard"))
+    flash("Could not make a staff code. Please try again.", "danger")
+    return redirect(url_for("staff_dashboard"))
+
+
+@app.post("/g/<code>/staff/tickets/<int:ticket_id>/delete")
+@staff_only
 def delete_ticket(ticket_id):
-    t = db.get_or_404(Ticket, ticket_id)
+    t = game_ticket_or_404(ticket_id)
     code = ticket_code(t)
     db.session.delete(t)  # hard delete: the row is gone for good
     db.session.commit()
@@ -346,11 +552,12 @@ def delete_ticket(ticket_id):
     return back_to_dashboard()
 
 
-@app.post("/staff/tickets/<int:ticket_id>/<action>")
+@app.post("/g/<code>/staff/tickets/<int:ticket_id>/<action>")
+@staff_only
 def staff_action(ticket_id, action):
     if action not in ACTIONS:
         abort(404)
-    t = db.get_or_404(Ticket, ticket_id)
+    t = game_ticket_or_404(ticket_id)
     allowed_from, new_status = ACTIONS[action]
     if t.status not in allowed_from:
         flash(f"{ticket_code(t)} is {STATUS_LABELS[t.status].lower()}, "
@@ -366,9 +573,10 @@ def staff_action(ticket_id, action):
     return back_to_dashboard()
 
 
-@app.post("/staff/courts/<int:service_id>/call-next")
+@app.post("/g/<code>/staff/courts/<int:service_id>/call-next")
+@staff_only
 def staff_call_next(service_id):
-    court = db.get_or_404(Court, service_id)
+    court = game_court_or_404(service_id)
     stmt = (db.select(Ticket)
             .where(Ticket.court_id == court.id, Ticket.status == "waiting")
             .order_by(Ticket.number).limit(1))
@@ -393,30 +601,52 @@ def clean_court_name(raw):
     return name, None
 
 
-@app.get("/staff/services")
+def court_name_taken(name, except_id=None):
+    stmt = db.select(Court.id).filter_by(game_id=g.game.id, name=name, deleted_at=None)
+    found = db.session.scalar(stmt)
+    return found is not None and found != except_id
+
+
+@app.get("/g/<code>/staff/services")
+@staff_only
 def services_list():
-    return render_template("services.html", courts=all_courts())
+    courts = all_courts()
+    stmt = (db.select(Ticket.court_id, func.count())
+            .where(Ticket.court_id.in_([c.id for c in courts]), Ticket.status.in_(ACTIVE))
+            .group_by(Ticket.court_id))
+    return render_template("services.html", courts=courts,
+                           queued=dict(db.session.execute(stmt).all()))
 
 
-@app.post("/staff/services")
+@app.post("/g/<code>/staff/services")
+@staff_only
 def service_create():
     name, error = clean_court_name(request.form.get("name"))
     if error:
         flash(error, "danger")
         return redirect(url_for("services_list"))
-    db.session.add(Court(name=name))
-    try:
-        db.session.commit()
-        flash(f"Court \u201c{name}\u201d added.", "success")
-    except IntegrityError:
-        db.session.rollback()
-        flash(f"A court named \u201c{name}\u201d already exists.", "danger")
+    for _ in range(3):
+        last = db.session.scalar(
+            db.select(func.max(Court.number)).where(Court.game_id == g.game.id))
+        db.session.add(Court(game_id=g.game.id, number=(last or 0) + 1, name=name))
+        try:
+            db.session.commit()
+            flash(f"Court \u201c{name}\u201d added.", "success")
+            break
+        except IntegrityError:
+            db.session.rollback()
+            if court_name_taken(name):
+                flash(f"A court named \u201c{name}\u201d already exists.", "danger")
+                break
+    else:
+        flash("Could not add the court. Please try again.", "danger")
     return redirect(url_for("services_list"))
 
 
-@app.post("/staff/services/<int:service_id>")
+@app.post("/g/<code>/staff/services/<int:service_id>")
+@staff_only
 def service_edit(service_id):
-    court = db.get_or_404(Court, service_id)
+    court = game_court_or_404(service_id)
     name, error = clean_court_name(request.form.get("name"))
     if error:
         flash(error, "danger")
@@ -433,29 +663,39 @@ def service_edit(service_id):
     return redirect(url_for("services_list"))
 
 
-@app.post("/staff/services/<int:service_id>/delete")
+@app.post("/g/<code>/staff/services/<int:service_id>/delete")
+@staff_only
 def service_delete(service_id):
-    court = db.get_or_404(Court, service_id)
-    if court.tickets:
-        flash(f"\u201c{court.name}\u201d has tickets, so it cannot be deleted. "
-              f"Turn it off instead.", "danger")
-        return redirect(url_for("services_list"))
+    """Delete a court. It disappears for staff and players, groups still in line are
+    closed out, and every ticket row stays in the database for reports."""
+    court = game_court_or_404(service_id)
     name = court.name
-    db.session.delete(court)
+    closed = db.session.execute(
+        db.update(Ticket)
+        .where(Ticket.court_id == court.id, Ticket.status.in_(ACTIVE))
+        .values(status="left", closed_at=func.now())).rowcount
+    court.deleted_at = func.now()
+    court.active = False
     db.session.commit()
-    flash(f"Court \u201c{name}\u201d deleted.", "warning")
+    extra = (f" {closed} {'group' if closed == 1 else 'groups'} still in line "
+             f"{'was' if closed == 1 else 'were'} removed.") if closed else ""
+    flash(f"Court \u201c{name}\u201d deleted.{extra}", "warning")
+
+    if request.form.get("from") == "dashboard":
+        shown = request.form.get("filter", type=int)
+        return redirect(url_for("staff_dashboard",
+                                service_id=None if shown == service_id else shown))
     return redirect(url_for("services_list"))
 
 
 @app.cli.command("seed")
 def seed():
-    """Add the starting courts if they are not there yet."""
-    for name in ["Court 1", "Court 2", "Court 3"]:
-        exists = db.session.scalar(db.select(Court).filter_by(name=name))
-        if exists is None:
-            db.session.add(Court(name=name))
+    """Create a demo game with three courts and print its codes."""
+    game = Game(code=new_code(), staff_code=new_code())
+    game.courts = [Court(number=n, name=f"Court {n}") for n in (1, 2, 3)]
+    db.session.add(game)
     db.session.commit()
-    print("Courts are ready.")
+    print(f"Demo game ready. Player code: {game.code}  Staff code: {game.staff_code}")
 
 
 if __name__ == "__main__":

@@ -1,8 +1,13 @@
 const POLL_MS = 5000;
 
 // Swap in new HTML only when it changed, and keep keyboard focus on the same button.
+function modalIsOpen() {
+  return document.body.classList.contains("modal-open");
+}
+
 function swapKeepingFocus(container, html) {
-  if (container.innerHTML.trim() === html.trim()) return;
+  // Never replace the page under an open confirm box: its button would point at a removed form.
+  if (modalIsOpen() || container.innerHTML.trim() === html.trim()) return;
   const active = document.activeElement;
   const key = active && container.contains(active) ? active.dataset.key : null;
   container.innerHTML = html;
@@ -15,7 +20,7 @@ function swapKeepingFocus(container, html) {
 // Ask the server for a fresh piece of HTML every few seconds and swap it in.
 function pollFragment(container) {
   const run = async () => {
-    if (document.hidden) return;
+    if (document.hidden || modalIsOpen()) return;
     try {
       const res = await fetch(container.dataset.url, { headers: { "X-Requested-With": "fetch" } });
       if (res.ok) swapKeepingFocus(container, await res.text());
@@ -117,7 +122,40 @@ document.querySelectorAll(".court-select").forEach((root) => {
 });
 
 
+// Ask before anything destructive. Forms with data-confirm open a dialog instead of submitting.
+// Optional: data-confirm-title (heading) and data-confirm-ok (label of the red button).
+const confirmEl = document.getElementById("confirm-modal");
+const confirmModal = confirmEl && window.bootstrap ? new bootstrap.Modal(confirmEl) : null;
+let pendingForm = null;
+
 document.addEventListener("submit", (event) => {
-  const message = event.target.dataset && event.target.dataset.confirm;
-  if (message && !confirm(message)) event.preventDefault();
+  const form = event.target;
+  const message = form.dataset && form.dataset.confirm;
+  if (!message || form.dataset.confirmed === "yes") return;
+  event.preventDefault();
+
+  if (!confirmModal) {  // Bootstrap failed to load: fall back to the browser's own box
+    if (confirm(message)) { form.dataset.confirmed = "yes"; form.requestSubmit(); }
+    return;
+  }
+  pendingForm = form;
+  document.getElementById("confirm-title").textContent = form.dataset.confirmTitle || "Are you sure?";
+  document.getElementById("confirm-message").textContent = message;
+  document.getElementById("confirm-ok").textContent = form.dataset.confirmOk || "Yes, continue";
+  confirmModal.show();
 });
+
+if (confirmEl) {
+  // Focus lands on Cancel, so a stray Enter or Space never confirms the deletion.
+  confirmEl.addEventListener("shown.bs.modal", () => document.getElementById("confirm-cancel").focus());
+  confirmEl.addEventListener("hidden.bs.modal", () => { pendingForm = null; });
+  document.getElementById("confirm-ok").addEventListener("click", () => {
+    if (!pendingForm) return;
+    const form = pendingForm;
+    form.dataset.confirmed = "yes";
+    document.getElementById("confirm-ok").disabled = true;
+    form.requestSubmit();
+    delete form.dataset.confirmed;  // so the back button cannot reuse this approval
+  });
+  confirmEl.addEventListener("hide.bs.modal", () => { document.getElementById("confirm-ok").disabled = false; });
+}

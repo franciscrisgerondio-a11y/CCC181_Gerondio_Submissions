@@ -24,6 +24,34 @@
   </form>
 </div>
 
+<section class="card-pb p-4 mb-4" aria-labelledby="share-heading">
+  <h2 id="share-heading" class="card-title-pb mb-3">Share this game</h2>
+  <div class="row g-3">
+    <div class="col-12 col-md-6">
+      <p class="eyebrow mb-2">Game code for players</p>
+      <p class="code-chip mb-1">{{ game.code }}</p>
+      <p class="text-muted-pb small mb-0">Players choose Join game, then Player, and enter this code.</p>
+    </div>
+    {% if is_owner %}
+      <div class="col-12 col-md-6">
+        <p class="eyebrow mb-2">Staff code</p>
+        {% if game.staff_code %}
+          <p class="code-chip mb-1">{{ game.staff_code }}</p>
+        {% else %}
+          <p class="text-muted-pb mb-1">No staff code yet.</p>
+        {% endif %}
+        <form method="post" action="{{ url_for('staff_invite') }}"
+              {% if game.staff_code %}data-confirm="Make a new staff code? The current one will stop working for new staff."{% endif %}>
+          <button type="submit" class="btn btn-ink btn-sm mt-1">
+            {{ 'New staff code' if game.staff_code else 'Invite staff' }}
+          </button>
+        </form>
+        <p class="text-muted-pb small mt-2 mb-0">Share it only with people who should run this game.</p>
+      </div>
+    {% endif %}
+  </div>
+</section>
+
 <div id="staff-live" data-url="{{ url_for('staff_live', service_id=selected) }}">
   {% include "_staff_live.html" %}
 </div>

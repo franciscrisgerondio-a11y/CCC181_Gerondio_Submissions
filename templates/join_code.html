@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% set label = 'game code' if role == 'player' else 'staff code' %}
+{% block title %}Enter {{ label }} · PivotPB{% endblock %}
+
+{% block content %}
+<div class="mx-auto" style="max-width: 36rem;">
+  <section class="card-pb p-4 p-md-5" aria-labelledby="code-heading">
+    <p class="eyebrow mb-1">Joining as {{ role }}</p>
+    <h1 id="code-heading" class="card-title-pb mb-3">Enter the {{ label }}</h1>
+    <form method="post" novalidate>
+      <label for="code" class="eyebrow d-block mb-2">8 letters and numbers</label>
+      <input id="code" name="code" type="text" required minlength="8" maxlength="8"
+             autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+             class="form-control form-control-lg code-input {% if error %}is-invalid{% endif %}"
+             value="{{ value }}" {% if error %}aria-describedby="code-error"{% endif %}>
+      {% if error %}<div id="code-error" class="invalid-feedback">{{ error }}</div>{% endif %}
+      <p class="text-muted-pb small mt-2">Codes are case sensitive.</p>
+      <div class="d-flex gap-2 mt-3">
+        <button type="submit" class="btn btn-primary btn-lg flex-grow-1">
+          {{ 'Continue' if role == 'player' else 'Join as staff' }} <span aria-hidden="true">→</span>
+        </button>
+        <a class="btn btn-ghost btn-lg" href="{{ url_for('join_game_role') }}">Back</a>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}

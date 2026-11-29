@@ -22,7 +22,7 @@
       </div>
 
       <p class="ticket-number mb-3">
-        <span class="visually-hidden">Ticket </span><span class="ticket-prefix">C{{ ticket.court_id }}-</span>{{ '%03d'|format(ticket.number) }}
+        <span class="visually-hidden">Ticket </span><span class="ticket-prefix">C{{ ticket.court.number }}-</span>{{ '%03d'|format(ticket.number) }}
       </p>
 
       <div class="court-chip mb-4">

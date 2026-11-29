@@ -14,7 +14,7 @@
   <form method="post" action="{{ url_for('service_create') }}" class="d-flex flex-wrap gap-2">
     <label for="new-court-name" class="visually-hidden">Court name</label>
     <input id="new-court-name" name="name" type="text" required maxlength="40"
-           class="form-control form-control-lg w-auto flex-grow-1" placeholder="For example, Court 4">
+           class="form-control form-control-lg add-court-input" placeholder="For example, Court 4">
     <button type="submit" class="btn btn-primary">Add court</button>
   </form>
 </section>
@@ -22,13 +22,13 @@
 <section class="card-pb p-4" aria-labelledby="courts-heading">
   <h2 id="courts-heading" class="card-title-pb mb-3">All courts</h2>
   <div class="table-responsive">
-    <table class="table queue-table align-middle mb-0">
+    <table class="table queue-table courts-table align-middle mb-0">
       <caption class="visually-hidden">Courts and their tickets</caption>
       <thead>
         <tr>
           <th scope="col">Name</th>
           <th scope="col">Status</th>
-          <th scope="col">Tickets(All time)</th>
+          <th scope="col">Tickets (all time)</th>
           <th scope="col" class="text-end">Actions</th>
         </tr>
       </thead>
@@ -49,13 +49,15 @@
                 <label class="form-check-label" for="active-{{ c.id }}">Active</label>
               </div>
             </td>
-            <td>{{ c.tickets|length }}</td>
-            <td class="text-end text-nowrap">
+            <td data-label="Tickets (all time)">{{ c.tickets|length }}</td>
+            <td class="courts-actions text-end">
               <button type="submit" form="edit-{{ c.id }}" class="btn btn-ink">Save</button>
               <form method="post" class="d-inline"
                     action="{{ url_for('service_delete', service_id=c.id) }}"
-                    data-confirm="Delete {{ c.name }}? This cannot be undone.">
-                <button type="submit" class="btn btn-ghost" aria-label="Delete {{ c.name }}">Delete</button>
+                    data-confirm-title="Delete {{ c.name }}?"
+                    data-confirm-ok="Yes, delete court"
+                    data-confirm="{{ c.name }} will disappear for staff and players.{% if queued.get(c.id) %} The {{ queued[c.id] }} {{ 'group' if queued[c.id] == 1 else 'groups' }} still in line will be removed from the queue.{% endif %} Past tickets are kept for reports, but the court cannot be brought back from the app. To only hide it from players, untick Active and save instead.">
+                <button type="submit" class="btn btn-outline-danger-pb" aria-label="Delete court {{ c.name }}">Delete court</button>
               </form>
             </td>
           </tr>

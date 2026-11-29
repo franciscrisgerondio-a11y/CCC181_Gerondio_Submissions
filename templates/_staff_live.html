@@ -20,24 +20,35 @@
   {% set s = c.service %}
   <section class="card-pb court-card mb-4" aria-labelledby="court-{{ s.id }}-title">
     <div class="court-card-head">
-      <span class="court-index" aria-hidden="true">0{{ s.id }}</span>
+      <span class="court-index" aria-hidden="true">{{ '%02d'|format(s.number) }}</span>
       <div class="me-auto">
         <h3 id="court-{{ s.id }}-title" class="court-card-title mb-0">{{ s.name }}</h3>
         <p class="text-muted-pb small mb-0">
           {% if c.waiting %}{{ c.waiting }} {{ 'group' if c.waiting == 1 else 'groups' }} waiting{% else %}No one waiting{% endif %}
         </p>
       </div>
-      <form method="post" action="{{ url_for('staff_call_next', service_id=s.id) }}">
-        <input type="hidden" name="filter" value="{{ selected or '' }}">
-        <button type="submit" class="btn btn-ink" data-key="next-{{ s.id }}"
-                aria-label="Call next group on {{ s.name }}"
-                {% if not c.waiting %}disabled{% endif %}>Call next <span aria-hidden="true">→</span></button>
-      </form>
+      <div class="court-actions">
+        <form method="post" action="{{ url_for('staff_call_next', service_id=s.id) }}">
+          <input type="hidden" name="filter" value="{{ selected or '' }}">
+          <button type="submit" class="btn btn-ink" data-key="next-{{ s.id }}"
+                  aria-label="Call next group on {{ s.name }}"
+                  {% if not c.waiting %}disabled{% endif %}>Call next <span aria-hidden="true">→</span></button>
+        </form>
+        <form method="post" action="{{ url_for('service_delete', service_id=s.id) }}"
+              data-confirm-title="Delete {{ s.name }}?"
+              data-confirm-ok="Yes, delete court"
+              data-confirm="{{ s.name }} will disappear for staff and players.{% if c.tickets %} The {{ c.tickets|length }} {{ 'group' if c.tickets|length == 1 else 'groups' }} still in line will be removed from the queue.{% endif %} Past tickets are kept for reports, but the court cannot be brought back from the app. To only hide it from players, turn it off in Manage courts instead.">
+          <input type="hidden" name="filter" value="{{ selected or '' }}">
+          <input type="hidden" name="from" value="dashboard">
+          <button type="submit" class="btn btn-outline-danger-pb" data-key="delete-court-{{ s.id }}"
+                  aria-label="Delete court {{ s.name }}">Delete court</button>
+        </form>
+      </div>
     </div>
 
     {% if c.tickets %}
       <div class="table-responsive">
-        <table class="table queue-table align-middle mb-0">
+        <table class="table queue-table queue-table-tickets align-middle mb-0">
           <caption class="visually-hidden">Queue for {{ s.name }}, in order</caption>
           <thead class="visually-hidden">
             <tr>
@@ -56,36 +67,38 @@
                   <div class="text-muted-pb small">{{ t.players }} players</div>
                 </td>
                 <td><span class="pill pill-{{ t.status }}">{{ t.status|status_label }}</span></td>
-                <td class="text-end text-nowrap">
+                <td class="queue-actions-cell"><div class="queue-actions">
                   {% if t.status == 'called' %}
-                    <form method="post" class="d-inline"
+                    <form method="post"
                           action="{{ url_for('staff_action', ticket_id=t.id, action='serve') }}">
                       <input type="hidden" name="filter" value="{{ selected or '' }}">
                       <button type="submit" class="btn btn-primary" data-key="serve-{{ t.id }}"
                               aria-label="Mark ticket {{ t|ticket_code }} as served">Serve</button>
                     </form>
                   {% else %}
-                    <form method="post" class="d-inline"
+                    <form method="post"
                           action="{{ url_for('staff_action', ticket_id=t.id, action='call') }}">
                       <input type="hidden" name="filter" value="{{ selected or '' }}">
                       <button type="submit" class="btn btn-ink" data-key="call-{{ t.id }}"
                               aria-label="Call ticket {{ t|ticket_code }}">Call</button>
                     </form>
                   {% endif %}
-                  <form method="post" class="d-inline"
+                  <form method="post"
                         action="{{ url_for('staff_action', ticket_id=t.id, action='no-show') }}">
                     <input type="hidden" name="filter" value="{{ selected or '' }}">
                     <button type="submit" class="btn btn-ghost" data-key="noshow-{{ t.id }}"
                             aria-label="Mark ticket {{ t|ticket_code }} as no show">No show</button>
                   </form>
-                  <form method="post" class="d-inline"
+                  <form method="post"
                         action="{{ url_for('delete_ticket', ticket_id=t.id) }}"
-                        data-confirm="Delete ticket {{ t|ticket_code }}? This cannot be undone.">
+                        data-confirm-title="Delete ticket {{ t|ticket_code }}?"
+                        data-confirm-ok="Yes, delete ticket"
+                        data-confirm="{{ t.group_name }} ({{ t.players }} players) will be removed from the queue for good. This cannot be undone. If they just did not show up, use No show instead.">
                     <input type="hidden" name="filter" value="{{ selected or '' }}">
-                    <button type="submit" class="btn btn-ghost" data-key="delete-{{ t.id }}"
+                    <button type="submit" class="btn btn-outline-danger-pb" data-key="delete-{{ t.id }}"
                             aria-label="Delete ticket {{ t|ticket_code }}">Delete</button>
                   </form>
-                </td>
+                </div></td>
               </tr>
             {% endfor %}
           </tbody>

@@ -26,21 +26,42 @@ body {
 
 /* ---------- header and navigation ---------- */
 .site-header {
+  position: sticky;
+  top: 0;
+  z-index: 1020;
   background: rgba(244, 243, 236, 0.92);
+  backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--line);
+}
+
+/* Brand on the left, tabs truly centered, game code on the right. */
+.header-inner {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding-top: 0.75rem;
+  padding-bottom: 0.75rem;
 }
 
 .brand {
   display: inline-flex;
   align-items: center;
   gap: 0.6rem;
+  justify-self: start;
   font-weight: 800;
   font-size: 1.3rem;
   color: var(--ink);
+  text-decoration: none;
 }
 
+.tabs-nav { justify-self: center; }
+.game-chip { justify-self: end; white-space: nowrap; }
+
 .pill-nav {
-  flex-direction: row;
+  display: flex;
+  list-style: none;
+  margin: 0;
   gap: 0.15rem;
   padding: 0.3rem;
   background: var(--cream);
@@ -50,15 +71,31 @@ body {
 }
 
 .pill-nav .nav-link {
-  padding: 0.65rem 1.15rem;
+  padding: 0.6rem 1.15rem;
   border-radius: 999px;
   color: var(--muted);
   font-weight: 700;
+  white-space: nowrap;
+  text-align: center;
 }
 
 .pill-nav .nav-link:hover { color: var(--ink); }
 .pill-nav .nav-link.active { background: var(--ink); color: #fff; }
-.pill-nav .nav-link.disabled { opacity: 0.6; }
+.pill-nav .nav-link.disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* Phones: the tabs get their own full width row under the brand, no hamburger needed. */
+@media (max-width: 767.98px) {
+  .header-inner {
+    grid-template-columns: 1fr auto;
+    grid-template-areas: "brand chip" "tabs tabs";
+  }
+  .brand { grid-area: brand; }
+  .game-chip { grid-area: chip; }
+  .tabs-nav { grid-area: tabs; justify-self: stretch; }
+  .pill-nav { width: 100%; }
+  .pill-nav .nav-item { flex: 1 1 0; min-width: 0; }
+  .pill-nav .nav-link { display: block; padding: 0.7rem 0.5rem; min-height: 44px; }
+}
 
 .dot {
   display: inline-block;
@@ -491,3 +528,109 @@ a:focus-visible {
 .btn-check:focus-visible + .btn-size { outline: 3px solid var(--green); outline-offset: 2px; }
 .dropdown-item:focus-visible { outline: 3px solid var(--green); outline-offset: -3px; }
 .navbar-toggler { min-width: 44px; min-height: 44px; }
+
+/* Game codes */
+.code-chip {
+  display: inline-block;
+  font-family: "JetBrains Mono", monospace;
+  font-weight: 500;
+  font-size: 1.5rem;
+  letter-spacing: 0.12em;
+  color: var(--ink);
+  background: var(--lime-soft);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  padding: 0.35rem 0.9rem;
+  user-select: all;
+}
+.code-chip-sm { font-size: 0.85rem; letter-spacing: 0.08em; padding: 0.2rem 0.6rem; }
+.btn-sm.btn { font-size: 0.9rem; }
+.code-input {
+  font-family: "JetBrains Mono", monospace;
+  letter-spacing: 0.2em;
+  text-align: center;
+}
+
+/* Danger buttons and the confirm dialog */
+.btn-danger-pb {
+  --bs-btn-color: #fff;
+  --bs-btn-bg: #B3261E;
+  --bs-btn-border-color: #B3261E;
+  --bs-btn-hover-color: #fff;
+  --bs-btn-hover-bg: #8C1D18;
+  --bs-btn-hover-border-color: #8C1D18;
+  --bs-btn-active-bg: #751814;
+  --bs-btn-active-border-color: #751814;
+  --bs-btn-focus-shadow-rgb: 179, 38, 30;
+  padding-top: 0.9rem;
+  padding-bottom: 0.9rem;
+}
+
+.btn-outline-danger-pb {
+  --bs-btn-color: #B3261E;
+  --bs-btn-bg: #fff;
+  --bs-btn-border-color: #E8C5C2;
+  --bs-btn-hover-color: #fff;
+  --bs-btn-hover-bg: #B3261E;
+  --bs-btn-hover-border-color: #B3261E;
+  --bs-btn-active-bg: #8C1D18;
+  --bs-btn-active-border-color: #8C1D18;
+  --bs-btn-focus-shadow-rgb: 179, 38, 30;
+}
+
+.confirm-modal-content {
+  background: var(--cream);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 0.5rem;
+}
+.confirm-modal-content .modal-footer { gap: 0.5rem; }
+.confirm-modal-content .modal-footer > .btn { margin: 0; min-height: 48px; }
+@media (max-width: 575.98px) {
+  .confirm-modal-content .modal-footer { flex-direction: column-reverse; }
+  .confirm-modal-content .modal-footer > .btn { width: 100%; }
+}
+
+/* Court cards: the title and buttons wrap on small screens */
+.court-card-head { flex-wrap: wrap; }
+.court-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.court-actions form { margin: 0; }
+.court-actions .btn { min-height: 44px; padding: 0.55rem 1.15rem; }
+@media (max-width: 575.98px) {
+  .court-card-head { padding: 1rem; }
+  .court-actions { width: 100%; }
+  .court-actions form { flex: 1 1 0; }
+  .court-actions .btn { width: 100%; }
+}
+
+/* Ticket rows: buttons wrap under the group name instead of forcing a sideways scroll */
+.queue-actions-cell { white-space: nowrap; width: 1%; }
+.queue-actions { display: flex; flex-wrap: nowrap; gap: 0.4rem; justify-content: flex-end; }
+.queue-actions .btn { white-space: nowrap; }
+.queue-actions form { margin: 0; }
+@media (max-width: 767.98px) {
+  .queue-table-tickets thead { display: none; }
+  .queue-table-tickets tr { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0.5rem 0.75rem; padding: 0.85rem 1rem; border-bottom: 1px solid var(--line); }
+  .queue-table-tickets tbody tr:last-child { border-bottom: 0; }
+  .queue-table-tickets td { display: block; padding: 0; border: 0; width: auto !important; }
+  .queue-table-tickets td.queue-actions-cell { grid-column: 1 / -1; }
+  .queue-actions-cell { white-space: normal; width: auto; }
+  .queue-actions { flex-wrap: wrap; justify-content: flex-start; }
+}
+
+/* Manage courts */
+.add-court-input { flex: 1 1 12rem; min-width: 0; }
+.courts-actions { white-space: nowrap; }
+@media (max-width: 767.98px) {
+  .courts-table thead { display: none; }
+  .courts-table tr { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0.6rem 1rem; padding: 1rem 0; border-bottom: 1px solid var(--line); }
+  .courts-table tbody tr:last-child { border-bottom: 0; }
+  .courts-table td { display: block; padding: 0; border: 0; }
+  .courts-table td[data-label] { grid-column: 1 / -1; color: var(--muted); font-size: 0.9rem; }
+  .courts-table td[data-label]::before { content: attr(data-label) ": "; }
+  .courts-table .courts-actions { grid-column: 1 / -1; display: flex; gap: 0.5rem; white-space: normal; }
+  .courts-table .courts-actions form { flex: 1 1 0; margin: 0; }
+  .courts-table .courts-actions .btn { width: 100%; min-height: 44px; }
+  .courts-table .courts-actions > .btn { flex: 0 0 34%; }
+  .courts-table .courts-actions .btn { white-space: nowrap; }
+}

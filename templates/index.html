@@ -3,7 +3,32 @@
 {% block content %}
   <div class="text-center py-5">
     <h1 class="display-5 fw-bold">PivotPB</h1>
-    <p class="lead mb-4">Join the queue for a pickleball court and see your place in line, with no paddle stacks to watch.</p>
-    <a class="btn btn-primary btn-lg" href="{{ url_for('join_form') }}">Join the queue</a>
+    <p class="lead mb-4">Run a queue for your pickleball courts, or join one with a code. No paddle stacks to watch.</p>
+    <div class="d-flex flex-wrap justify-content-center gap-3">
+      <form method="post" action="{{ url_for('create_game') }}">
+        <button type="submit" class="btn btn-primary btn-lg">Create game</button>
+      </form>
+      <a class="btn btn-ink btn-lg" href="{{ url_for('join_game_role') }}">Join game</a>
+    </div>
   </div>
+
+  {% if games %}
+    <section class="card-pb p-4 mx-auto" style="max-width: 36rem;" aria-labelledby="your-games">
+      <h2 id="your-games" class="card-title-pb mb-3">Your games</h2>
+      <ul class="list-unstyled mb-0 d-grid gap-2">
+        {% for item in games %}
+          <li class="d-flex flex-wrap align-items-center gap-2">
+            <span class="code-chip">{{ item.game.code }}</span>
+            <span class="text-muted-pb small me-auto">
+              {% if item.owner %}You created this{% elif item.staff %}Staff{% else %}Player{% endif %}
+            </span>
+            {% if item.staff %}
+              <a class="btn btn-ink btn-sm" href="{{ url_for('staff_dashboard', code=item.game.code) }}">Staff dashboard</a>
+            {% endif %}
+            <a class="btn btn-ghost btn-sm" href="{{ url_for('join_form', code=item.game.code) }}">Player page</a>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
 {% endblock %}

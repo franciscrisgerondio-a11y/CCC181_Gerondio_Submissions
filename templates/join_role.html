@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Join a game · PivotPB{% endblock %}
+
+{% block content %}
+<div class="mx-auto" style="max-width: 36rem;">
+  <p class="eyebrow mb-2"><span class="eyebrow-line" aria-hidden="true"></span>Join a game</p>
+  <h1 class="display-title display-title-sm mb-4">How will you join?</h1>
+  <div class="d-grid gap-3">
+    <a class="card-pb p-4 text-decoration-none" href="{{ url_for('join_game_code', role='player') }}">
+      <h2 class="card-title-pb mb-1">Player</h2>
+      <p class="text-muted-pb mb-0">Get a ticket and see your place in line. Use the game code from the organizer.</p>
+    </a>
+    <a class="card-pb p-4 text-decoration-none" href="{{ url_for('join_game_code', role='staff') }}">
+      <h2 class="card-title-pb mb-1">Staff</h2>
+      <p class="text-muted-pb mb-0">Help run the courts. Use the staff code the organizer shared with you.</p>
+    </a>
+  </div>
+  <a class="btn btn-ghost mt-4" href="{{ url_for('index') }}">Back</a>
+</div>
+{% endblock %}
