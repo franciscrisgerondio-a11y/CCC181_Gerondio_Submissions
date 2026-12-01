@@ -13,8 +13,8 @@ from sqlalchemy.orm import joinedload
 
 from codes import looks_like_code, new_code
 from models import Court, Game, GameStaff, Ticket, Visitor, db
-from queries import (courts_today, daily_summary, left_report, queue_position,
-                     waiting_list)
+from queries import (call_next, courts_today, daily_summary, left_report,
+                     queue_position, waiting_list)
 
 load_dotenv()
 
@@ -575,16 +575,10 @@ def staff_action(ticket_id, action):
 @staff_only
 def staff_call_next(service_id):
     court = game_court_or_404(service_id)
-    stmt = (db.select(Ticket)
-            .where(Ticket.court_id == court.id, Ticket.status == "waiting")
-            .order_by(Ticket.number).limit(1))
-    t = db.session.scalar(stmt)
+    t = call_next(court.id)  # locks the row, so two staff never get the same group
     if t is None:
         flash(f"No one is waiting on {court.name}.", "warning")
     else:
-        t.status = "called"
-        t.called_at = func.now()
-        db.session.commit()
         flash(f"Called {ticket_code(t)} ({t.group_name}) on {court.name}.", "success")
     return back_to_dashboard()
 
@@ -698,4 +692,3 @@ def seed():
 
 if __name__ == "__main__":
     app.run(debug=True)
-    
