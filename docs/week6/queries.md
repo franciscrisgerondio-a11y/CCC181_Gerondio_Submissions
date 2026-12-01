@@ -60,6 +60,8 @@ WITH daily AS (
     FROM tickets t
     JOIN courts c ON c.id = t.court_id
     WHERE c.game_id = :game_id
+      AND t.created_at >= ((now() AT TIME ZONE 'Asia/Manila')::date - 6)::timestamp
+                          AT TIME ZONE 'Asia/Manila'
     GROUP BY 1
 )
 SELECT day, joined, served, no_show, left_queue,
@@ -78,14 +80,16 @@ SELECT c.name,
 FROM courts c
 LEFT JOIN tickets t
        ON t.court_id = c.id
-      AND (t.created_at AT TIME ZONE 'Asia/Manila')::date
-          = (now() AT TIME ZONE 'Asia/Manila')::date
+      AND t.created_at >= (now() AT TIME ZONE 'Asia/Manila')::date::timestamp
+                          AT TIME ZONE 'Asia/Manila'
+      AND t.created_at <  ((now() AT TIME ZONE 'Asia/Manila')::date + 1)::timestamp
+                          AT TIME ZONE 'Asia/Manila'
 WHERE c.game_id = :game_id AND c.deleted_at IS NULL
 GROUP BY c.id, c.number, c.name
 ORDER BY tickets DESC, c.number
 ```
 
-The date test is in `ON`, so a court with no tickets today still appears with 0.
+The date test is in `ON`, so a court with no tickets today still appears with 0. The date is a range, not a function of `created_at`, so the index on `(court_id, created_at)` can be used.
 
 ## 5. Waiting long: scalar subquery (FR-04)
 
@@ -114,6 +118,8 @@ SELECT (t.created_at AT TIME ZONE 'Asia/Manila')::date AS day,
 FROM tickets t
 JOIN courts c ON c.id = t.court_id
 WHERE c.game_id = :game_id
+  AND t.created_at >= ((now() AT TIME ZONE 'Asia/Manila')::date - 13)::timestamp
+                      AT TIME ZONE 'Asia/Manila'
 GROUP BY 1, c.id, c.number, c.name
 HAVING COUNT(*) FILTER (WHERE t.status = 'left') > 0
 ORDER BY day DESC, c.number
@@ -126,7 +132,7 @@ LIMIT 14
 
 Test data in a brand new game: 4 groups join Court 1, 1 group joins Court 2, none join Court 3. Call and serve the first two groups on Court 1. The third group on Court 1 leaves.
 
-| Query | Expected (by hand) | Actual | Match? |
+| Query | Expected | Actual | Match? |
 | --- | --- | --- | --- |
 | Daily summary, today | joined 5, served 2, no show 0, left 1, 40.0% | joined 5, served 2, no show 0, left 1, 40.0% | Yes |
 | Today by court | Court 1: 4, Court 2: 1, Court 3: 0 | Court 1: 4 (average wait 3 min), Court 2: 1, Court 3: 0 | Yes |

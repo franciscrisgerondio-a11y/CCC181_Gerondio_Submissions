@@ -81,7 +81,7 @@ class Ticket(db.Model):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     court_id: Mapped[int] = mapped_column(ForeignKey("courts.id", ondelete="RESTRICT"))
-    visitor_id: Mapped[int] = mapped_column(ForeignKey("visitors.id", ondelete="RESTRICT"))
+    visitor_id: Mapped[int] = mapped_column(ForeignKey("visitors.id", ondelete="RESTRICT"), index=True)
     number: Mapped[int]
     group_name: Mapped[str] = mapped_column(String(50))
     players: Mapped[int] = mapped_column(SmallInteger)
@@ -97,6 +97,8 @@ class Ticket(db.Model):
         UniqueConstraint("court_id", "number", name="uq_tickets_court_number"),
         Index("uq_tickets_one_active_per_court", "visitor_id", "court_id",
               unique=True, postgresql_where=text("status IN ('waiting', 'called')")),
+        # Reports filter by court and a date range: equality column first, range column second.
+        Index("ix_tickets_court_created", "court_id", "created_at"),
         CheckConstraint("number > 0", name="ck_tickets_number_positive"),
         CheckConstraint("players IN (2, 4)", name="ck_tickets_players"),
         CheckConstraint("length(trim(group_name)) > 0", name="ck_tickets_group_name_not_blank"),

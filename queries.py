@@ -65,6 +65,8 @@ DAILY_SUMMARY = text("""
         FROM tickets t
         JOIN courts c ON c.id = t.court_id
         WHERE c.game_id = :game_id
+          AND t.created_at >= ((now() AT TIME ZONE 'Asia/Manila')::date - 6)::timestamp
+                              AT TIME ZONE 'Asia/Manila'
         GROUP BY 1
     )
     SELECT day, joined, served, no_show, left_queue,
@@ -86,8 +88,10 @@ COURTS_TODAY = text("""
     FROM courts c
     LEFT JOIN tickets t
            ON t.court_id = c.id
-          AND (t.created_at AT TIME ZONE 'Asia/Manila')::date
-              = (now() AT TIME ZONE 'Asia/Manila')::date
+          AND t.created_at >= (now() AT TIME ZONE 'Asia/Manila')::date::timestamp
+                              AT TIME ZONE 'Asia/Manila'
+          AND t.created_at <  ((now() AT TIME ZONE 'Asia/Manila')::date + 1)::timestamp
+                              AT TIME ZONE 'Asia/Manila'
     WHERE c.game_id = :game_id AND c.deleted_at IS NULL
     GROUP BY c.id, c.number, c.name
     ORDER BY tickets DESC, c.number
@@ -107,6 +111,8 @@ LEFT_REPORT = text("""
     FROM tickets t
     JOIN courts c ON c.id = t.court_id
     WHERE c.game_id = :game_id
+      AND t.created_at >= ((now() AT TIME ZONE 'Asia/Manila')::date - 13)::timestamp
+                          AT TIME ZONE 'Asia/Manila'
     GROUP BY 1, c.id, c.number, c.name
     HAVING COUNT(*) FILTER (WHERE t.status = 'left') > 0
     ORDER BY day DESC, c.number
