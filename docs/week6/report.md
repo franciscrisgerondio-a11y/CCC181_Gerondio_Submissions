@@ -10,7 +10,7 @@
 | Student ID | 2024-0861 |
 | Section | CS3B |
 | Date | December 2026 |
-| Pull request | <link to your pull request> |
+| Pull request | https://github.com/franciscrisgerondio-a11y/CCC181_Gerondio_Submissions/pull/7 |
 
 ## 2. Plan
 
