@@ -1,0 +1,255 @@
+﻿newman
+
+PivotPB API
+
+[] 1 Courts and wrong requests
+> List courts (public)
+  GET http://127.0.0.1:5000/api/v1/games/Os2PMh0L/courts [200 OK, 466B, 41ms]
+  OK  status is 200
+  OK  is a list of courts
+
+> Create court
+  POST http://127.0.0.1:5000/api/v1/games/Os2PMh0L/courts [201 CREATED, 272B, 17ms]
+  OK  status is 201
+  OK  returns the new court
+
+> Create court, name already used
+  POST http://127.0.0.1:5000/api/v1/games/Os2PMh0L/courts [409 CONFLICT, 262B, 9ms]
+  OK  status is 409
+  OK  error has the standard shape
+
+> Create court, invalid name
+  POST http://127.0.0.1:5000/api/v1/games/Os2PMh0L/courts [422 UNPROCESSABLE ENTITY, 296B, 7ms]
+  OK  status is 422
+  OK  names the bad field
+
+> Create court, no staff code
+  POST http://127.0.0.1:5000/api/v1/games/Os2PMh0L/courts [403 FORBIDDEN, 247B, 7ms]
+  OK  status is 403
+  OK  error has the standard shape
+
+> Wrong method
+  DELETE http://127.0.0.1:5000/api/v1/games/Os2PMh0L/courts [405 METHOD NOT ALLOWED, 267B, 4ms]
+  OK  status is 405
+  OK  error has the standard shape
+  OK  has an Allow header
+
+> Wrong URL
+  GET http://127.0.0.1:5000/api/v1/nothing [404 NOT FOUND, 216B, 3ms]
+  OK  status is 404
+  OK  error has the standard shape
+
+> Unknown game
+  GET http://127.0.0.1:5000/api/v1/games/ZZZZZZZZ/courts [404 NOT FOUND, 216B, 7ms]
+  OK  status is 404
+  OK  error has the standard shape
+
+[] 2 Join and read tickets
+> Create ticket
+  POST http://127.0.0.1:5000/api/v1/games/Os2PMh0L/tickets [201 CREATED, 576B, 50ms]
+  OK  status is 201
+  OK  returns a waiting ticket and a visitor token
+  OK  has a Location header
+
+> Create ticket, invalid fields
+  POST http://127.0.0.1:5000/api/v1/games/Os2PMh0L/tickets [422 UNPROCESSABLE ENTITY, 354B, 7ms]
+  OK  status is 422
+  OK  names every bad field
+
+> Create ticket, body is not JSON
+  POST http://127.0.0.1:5000/api/v1/games/Os2PMh0L/tickets [400 BAD REQUEST, 236B, 7ms]
+  OK  status is 400
+  OK  error has the standard shape
+
+> Create ticket, visitor already in line
+  POST http://127.0.0.1:5000/api/v1/games/Os2PMh0L/tickets [409 CONFLICT, 268B, 11ms]
+  OK  status is 409
+  OK  error has the standard shape
+
+> Get ticket (public)
+  GET http://127.0.0.1:5000/api/v1/games/Os2PMh0L/tickets/3 [200 OK, 437B, 11ms]
+  OK  status is 200
+  OK  shows the place but not the group name
+
+> Get ticket (owner)
+  GET http://127.0.0.1:5000/api/v1/games/Os2PMh0L/tickets/3 [200 OK, 468B, 12ms]
+  OK  status is 200
+  OK  owner sees the group name
+
+> Get ticket, not found
+  GET http://127.0.0.1:5000/api/v1/games/Os2PMh0L/tickets/99999999 [404 NOT FOUND, 216B, 9ms]
+  OK  status is 404
+  OK  error has the standard shape
+
+> List waiting tickets (staff)
+  GET http://127.0.0.1:5000/api/v1/games/Os2PMh0L/tickets?status=waiting&court_id=8&limit=10 [200 OK, 593B, 14ms]
+  OK  status is 200
+  OK  returns a page with the new ticket
+
+> List tickets, no staff code
+  GET http://127.0.0.1:5000/api/v1/games/Os2PMh0L/tickets [403 FORBIDDEN, 247B, 7ms]
+  OK  status is 403
+  OK  error has the standard shape
+
+> List tickets, unknown status
+  GET http://127.0.0.1:5000/api/v1/games/Os2PMh0L/tickets?status=nope [400 BAD REQUEST, 231B, 7ms]
+  OK  status is 400
+  OK  error has the standard shape
+
+[] 3 Change status
+> Call ticket, no staff code
+  PATCH http://127.0.0.1:5000/api/v1/games/Os2PMh0L/tickets/3 [403 FORBIDDEN, 245B, 11ms]
+  OK  status is 403
+  OK  error has the standard shape
+
+> Change status, invalid value
+  PATCH http://127.0.0.1:5000/api/v1/games/Os2PMh0L/tickets/3 [422 UNPROCESSABLE ENTITY, 336B, 10ms]
+  OK  status is 422
+  OK  names the status field
+
+> Call ticket
+  PATCH http://127.0.0.1:5000/api/v1/games/Os2PMh0L/tickets/3 [200 OK, 503B, 19ms]
+  OK  status is 200
+  OK  is called
+
+> Call ticket again
+  PATCH http://127.0.0.1:5000/api/v1/games/Os2PMh0L/tickets/3 [409 CONFLICT, 238B, 12ms]
+  OK  status is 409
+  OK  error has the standard shape
+
+> Leave, not the owner
+  PATCH http://127.0.0.1:5000/api/v1/games/Os2PMh0L/tickets/3 [403 FORBIDDEN, 259B, 15ms]
+  OK  status is 403
+  OK  error has the standard shape
+
+> Serve ticket
+  PATCH http://127.0.0.1:5000/api/v1/games/Os2PMh0L/tickets/3 [200 OK, 533B, 19ms]
+  OK  status is 200
+  OK  is served and closed
+
+> Leave after served
+  PATCH http://127.0.0.1:5000/api/v1/games/Os2PMh0L/tickets/3 [409 CONFLICT, 236B, 15ms]
+  OK  status is 409
+  OK  error has the standard shape
+
+> Change status, ticket not found
+  PATCH http://127.0.0.1:5000/api/v1/games/Os2PMh0L/tickets/99999999 [404 NOT FOUND, 216B, 9ms]
+  OK  status is 404
+  OK  error has the standard shape
+
+[] 4 Call next, leave and delete
+> Create second ticket
+  POST http://127.0.0.1:5000/api/v1/games/Os2PMh0L/tickets [201 CREATED, 576B, 40ms]
+  OK  status is 201
+  OK  saves the second ticket
+
+> Call next, no staff code
+  POST http://127.0.0.1:5000/api/v1/games/Os2PMh0L/courts/8/call-next [403 FORBIDDEN, 247B, 7ms]
+  OK  status is 403
+  OK  error has the standard shape
+
+> Call next
+  POST http://127.0.0.1:5000/api/v1/games/Os2PMh0L/courts/8/call-next [200 OK, 503B, 19ms]
+  OK  status is 200
+  OK  calls the oldest waiting ticket
+
+> Call next, nobody waiting
+  POST http://127.0.0.1:5000/api/v1/games/Os2PMh0L/courts/8/call-next [409 CONFLICT, 252B, 9ms]
+  OK  status is 409
+  OK  error has the standard shape
+
+> Call next, unknown court
+  POST http://127.0.0.1:5000/api/v1/games/Os2PMh0L/courts/99999999/call-next [404 NOT FOUND, 216B, 8ms]
+  OK  status is 404
+  OK  error has the standard shape
+
+> Leave the queue (owner)
+  PATCH http://127.0.0.1:5000/api/v1/games/Os2PMh0L/tickets/4 [200 OK, 531B, 20ms]
+  OK  status is 200
+  OK  is left
+
+> Delete ticket, no staff code
+  DELETE http://127.0.0.1:5000/api/v1/games/Os2PMh0L/tickets/4 [403 FORBIDDEN, 247B, 7ms]
+  OK  status is 403
+  OK  error has the standard shape
+
+> Delete ticket
+  DELETE http://127.0.0.1:5000/api/v1/games/Os2PMh0L/tickets/4 [204 NO CONTENT, 161B, 11ms]
+  OK  status is 204
+  OK  body is empty
+
+> Delete ticket again
+  DELETE http://127.0.0.1:5000/api/v1/games/Os2PMh0L/tickets/4 [404 NOT FOUND, 216B, 8ms]
+  OK  status is 404
+  OK  error has the standard shape
+
+[] 5 Manage courts and reports
+> Rename court and switch it off
+  PATCH http://127.0.0.1:5000/api/v1/games/Os2PMh0L/courts/8 [200 OK, 270B, 16ms]
+  OK  status is 200
+  OK  name changed and court is off
+
+> Change court, invalid value
+  PATCH http://127.0.0.1:5000/api/v1/games/Os2PMh0L/courts/8 [422 UNPROCESSABLE ENTITY, 292B, 8ms]
+  OK  status is 422
+  OK  names the active field
+
+> Change court, empty body
+  PATCH http://127.0.0.1:5000/api/v1/games/Os2PMh0L/courts/8 [422 UNPROCESSABLE ENTITY, 294B, 8ms]
+  OK  status is 422
+  OK  error has the standard shape
+
+> Staff still see the court that is off
+  GET http://127.0.0.1:5000/api/v1/games/Os2PMh0L/courts [200 OK, 585B, 10ms]
+  OK  status is 200
+  OK  court is listed with active false
+
+> Players do not see the court that is off
+  GET http://127.0.0.1:5000/api/v1/games/Os2PMh0L/courts [200 OK, 466B, 10ms]
+  OK  status is 200
+  OK  court is hidden
+
+> Join a court that is off
+  POST http://127.0.0.1:5000/api/v1/games/Os2PMh0L/tickets [422 UNPROCESSABLE ENTITY, 286B, 8ms]
+  OK  status is 422
+  OK  court_id is rejected
+
+> Daily report
+  GET http://127.0.0.1:5000/api/v1/games/Os2PMh0L/reports/daily [200 OK, 294B, 9ms]
+  OK  status is 200
+  OK  has the days
+
+> Daily report, no staff code
+  GET http://127.0.0.1:5000/api/v1/games/Os2PMh0L/reports/daily [403 FORBIDDEN, 247B, 6ms]
+  OK  status is 403
+  OK  error has the standard shape
+
+[] 6 Clean up
+> Delete court
+  DELETE http://127.0.0.1:5000/api/v1/games/Os2PMh0L/courts/8 [204 NO CONTENT, 161B, 31ms]
+  OK  status is 204
+
+> Delete court again
+  DELETE http://127.0.0.1:5000/api/v1/games/Os2PMh0L/courts/8 [404 NOT FOUND, 216B, 10ms]
+  OK  status is 404
+  OK  error has the standard shape
+
++-------------------------+------------------+-----------------+
+|                         |         executed |          failed |
++-------------------------+------------------+-----------------+
+|              iterations |                1 |               0 |
++-------------------------+------------------+-----------------+
+|                requests |               45 |               0 |
++-------------------------+------------------+-----------------+
+|            test-scripts |               45 |               0 |
++-------------------------+------------------+-----------------+
+|      prerequest-scripts |                0 |               0 |
++-------------------------+------------------+-----------------+
+|              assertions |               91 |               0 |
++-------------------------+------------------+-----------------+
+| total run duration: 3.6s                                     |
++--------------------------------------------------------------+
+| total data received: 6.65kB (approx)                         |
++--------------------------------------------------------------+
+| average response time: 13ms [min: 3ms, max: 50ms, s.d.: 9ms] |
++--------------------------------------------------------------+
