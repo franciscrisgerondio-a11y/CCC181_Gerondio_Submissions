@@ -13,7 +13,7 @@ from sqlalchemy.orm import joinedload
 
 from codes import looks_like_code, new_code
 from models import Court, Game, GameStaff, Ticket, Visitor, db
-from queries import waiting_list
+from queries import queue_position, waiting_list
 
 load_dotenv()
 
@@ -104,16 +104,6 @@ def game_ticket_or_404(ticket_id):
     if t is None or t.court.game_id != g.game.id:
         abort(404)
     return t
-
-
-def people_ahead(t):
-    """Count groups still waiting on the same court that joined before t.
-    The position is computed, never stored."""
-    stmt = (db.select(func.count()).select_from(Ticket)
-            .where(Ticket.court_id == t.court_id,
-                   Ticket.status == "waiting",
-                   Ticket.number < t.number))
-    return db.session.scalar(stmt)
 
 
 def current_visitor():
@@ -239,17 +229,20 @@ def card(t):
 def describe(t):
     """The words My place shows for a ticket in each status."""
     court = t.court.name
-    ahead = people_ahead(t) if t.status == "waiting" else 0
+    # The place comes from a window function in the database and is never stored.
+    place, in_line = queue_position(t.id) if t.status == "waiting" else (None, None)
     status = t.status
     banner = ""
 
     if status == "waiting":
         headline = "You're in."
         subline = f"Stay nearby. We'll clearly let you know when {court} is ready."
-        if ahead == 0:
+        if place is None:
+            position = "You're in line"
+        elif place == 1:
             position = "You're next!"
         else:
-            position = f"{ahead} {'group' if ahead == 1 else 'groups'} ahead of you"
+            position = f"You are number {place} of {in_line} in line"
     elif status == "called":
         headline = "You're up."
         subline = f"{court} is now available."
@@ -269,7 +262,7 @@ def describe(t):
         position = "You left the queue"
 
     return {"status": status, "status_label": STATUS_LABELS[status],
-            "ahead": ahead, "position": position, "headline": headline,
+            "place": place, "in_line": in_line, "position": position, "headline": headline,
             "subline": subline, "banner": banner,
             "can_leave": status in ACTIVE}
 
