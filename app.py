@@ -26,6 +26,10 @@ app.config["SQLALCHEMY_ECHO"] = os.environ.get("SQLALCHEMY_ECHO") == "1"
 db.init_app(app)
 migrate = Migrate(app, db)
 
+from api import api  # noqa: E402  (the JSON API lives in api.py)
+
+app.register_blueprint(api)
+
 STATUS_LABELS = {"waiting": "Waiting", "called": "Called", "served": "Served",
                  "no-show": "No show", "left": "Left"}
 ACTIVE = ("waiting", "called")
@@ -692,3 +696,4 @@ def seed():
 
 if __name__ == "__main__":
     app.run(debug=True)
+    
