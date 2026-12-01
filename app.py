@@ -13,7 +13,8 @@ from sqlalchemy.orm import joinedload
 
 from codes import looks_like_code, new_code
 from models import Court, Game, GameStaff, Ticket, Visitor, db
-from queries import queue_position, waiting_list
+from queries import (courts_today, daily_summary, left_report, queue_position,
+                     waiting_list)
 
 load_dotenv()
 
@@ -511,6 +512,13 @@ def staff_dashboard():
 @staff_only
 def staff_live():
     return render_template("_staff_live.html", **staff_data())
+
+
+@app.get("/g/<code>/staff/reports")
+@staff_only
+def staff_reports():
+    return render_template("reports.html", days=daily_summary(g.game.id),
+                           courts=courts_today(g.game.id), left=left_report(g.game.id))
 
 
 @app.post("/g/<code>/staff/invite")

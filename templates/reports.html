@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}Reports · PivotPB{% endblock %}
+
+{% block content %}
+<div class="mb-4">
+  <p class="eyebrow mb-2"><span class="eyebrow-line" aria-hidden="true"></span>Organizer controls</p>
+  <h1 class="display-title display-title-sm">Reports</h1>
+  <p class="lead-muted mb-0 mt-2">What happened in this game, counted by the database.</p>
+  <a class="btn btn-ghost mt-3" href="{{ url_for('staff_dashboard') }}">Back to dashboard</a>
+</div>
+
+{% if not days %}
+  <p class="empty-state">No tickets yet. Reports appear here after players join a court.</p>
+{% else %}
+<section class="card-pb p-4 mb-4" aria-labelledby="daily-heading">
+  <h2 id="daily-heading" class="card-title-pb mb-3">Last 7 days</h2>
+  <div class="table-responsive">
+    <table class="table queue-table align-middle mb-0">
+      <caption>Groups that joined, were served, did not show or left, by day (Philippine time)</caption>
+      <thead>
+        <tr>
+          <th scope="col">Day</th>
+          <th scope="col">Joined</th>
+          <th scope="col">Served</th>
+          <th scope="col">No show</th>
+          <th scope="col">Left</th>
+          <th scope="col">Served %</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for d in days %}
+          <tr>
+            <th scope="row">{{ d.day.strftime('%b %d') }}</th>
+            <td>{{ d.joined }}</td>
+            <td>{{ d.served }}</td>
+            <td>{{ d.no_show }}</td>
+            <td>{{ d.left_queue }}</td>
+            <td>{{ d.served_pct }}%</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card-pb p-4 mb-4" aria-labelledby="today-heading">
+  <h2 id="today-heading" class="card-title-pb mb-3">Today by court</h2>
+  <div class="table-responsive">
+    <table class="table queue-table align-middle mb-0">
+      <caption>Tickets and average wait for every court today, including courts with none</caption>
+      <thead>
+        <tr>
+          <th scope="col">Court</th>
+          <th scope="col">Tickets</th>
+          <th scope="col">Average wait</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for c in courts %}
+          <tr>
+            <th scope="row">{{ c.name }}</th>
+            <td>{{ c.tickets }}</td>
+            <td>{% if c.avg_wait is not none %}{{ (c.avg_wait.total_seconds() // 60)|int }} min{% else %}&ndash;{% endif %}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card-pb p-4 mb-4" aria-labelledby="left-heading">
+  <h2 id="left-heading" class="card-title-pb mb-3">Groups that left before being served</h2>
+  {% if left %}
+  <div class="table-responsive">
+    <table class="table queue-table align-middle mb-0">
+      <caption>Per court and day, only days when at least one group left</caption>
+      <thead>
+        <tr>
+          <th scope="col">Day</th>
+          <th scope="col">Court</th>
+          <th scope="col">Left</th>
+          <th scope="col">Joined</th>
+          <th scope="col">Left %</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in left %}
+          <tr>
+            <th scope="row">{{ r.day.strftime('%b %d') }}</th>
+            <td>{{ r.court }}</td>
+            <td>{{ r.left_queue }}</td>
+            <td>{{ r.joined }}</td>
+            <td>{{ r.left_pct }}%</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <p class="empty-state mb-0">No group has left a line yet.</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

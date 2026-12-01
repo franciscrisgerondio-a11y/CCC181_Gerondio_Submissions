@@ -63,7 +63,7 @@
               <tr>
                 <td><span class="num-chip">{{ t.code }}</span></td>
                 <td class="w-100">
-                  <div class="fw-bold">{{ t.group_name }}</div>
+                  <div class="fw-bold">{{ t.group_name }}{% if t.waiting_long %} <span class="badge text-bg-warning ms-1">Waiting long</span>{% endif %}</div>
                   <div class="text-muted-pb small">{{ t.players }} players</div>
                 </td>
                 <td><span class="pill pill-{{ t.status }}">{{ t.status|status_label }}</span></td>
