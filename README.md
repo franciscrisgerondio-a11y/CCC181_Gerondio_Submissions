@@ -16,6 +16,8 @@ Every game has its own courts and queues, so one server can run many games at on
 
 The requirements for this app are in [docs/requirements.md](docs/requirements.md).
 
+The JSON API is documented in [docs/api.md](docs/api.md).
+
 ## Run it
 
 You need Python 3.11 or newer and Docker.
@@ -110,3 +112,4 @@ In every `/g/<code>/...` URL, `<code>` is the game code. Routes marked staff onl
 
 * Week 3: personas, wireframes, self review, accessibility results, the usability test and the report are in `docs/week3/`. The report is `docs/week3/report.md`.
 * Week 4: the schema, ERD, self review, validation and persistence evidence are in `docs/week4/`. The report is `docs/week4/report.md`.
+* Week 6: the plan, query checks, concurrency test, performance plans, Postman collection and report are in `docs/week6/`. The report is `docs/week6/report.md`.

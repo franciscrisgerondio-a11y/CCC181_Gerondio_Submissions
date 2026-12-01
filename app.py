@@ -9,10 +9,12 @@ from flask import (Flask, abort, flash, g, has_request_context, redirect,
 from flask_migrate import Migrate
 from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.orm import joinedload
 
 from codes import looks_like_code, new_code
 from models import Court, Game, GameStaff, Ticket, Visitor, db
+from queries import (call_next, courts_today, daily_summary, left_report,
+                     queue_position, waiting_list)
 
 load_dotenv()
 
@@ -23,6 +25,10 @@ app.config["SQLALCHEMY_ECHO"] = os.environ.get("SQLALCHEMY_ECHO") == "1"
 
 db.init_app(app)
 migrate = Migrate(app, db)
+
+from api import api  # noqa: E402  (the JSON API lives in api.py)
+
+app.register_blueprint(api)
 
 STATUS_LABELS = {"waiting": "Waiting", "called": "Called", "served": "Served",
                  "no-show": "No show", "left": "Left"}
@@ -103,16 +109,6 @@ def game_ticket_or_404(ticket_id):
     if t is None or t.court.game_id != g.game.id:
         abort(404)
     return t
-
-
-def people_ahead(t):
-    """Count groups still waiting on the same court that joined before t.
-    The position is computed, never stored."""
-    stmt = (db.select(func.count()).select_from(Ticket)
-            .where(Ticket.court_id == t.court_id,
-                   Ticket.status == "waiting",
-                   Ticket.number < t.number))
-    return db.session.scalar(stmt)
 
 
 def current_visitor():
@@ -238,17 +234,20 @@ def card(t):
 def describe(t):
     """The words My place shows for a ticket in each status."""
     court = t.court.name
-    ahead = people_ahead(t) if t.status == "waiting" else 0
+    # The place comes from a window function in the database and is never stored.
+    place, in_line = queue_position(t.id) if t.status == "waiting" else (None, None)
     status = t.status
     banner = ""
 
     if status == "waiting":
         headline = "You're in."
         subline = f"Stay nearby. We'll clearly let you know when {court} is ready."
-        if ahead == 0:
+        if place is None:
+            position = "You're in line"
+        elif place == 1:
             position = "You're next!"
         else:
-            position = f"{ahead} {'group' if ahead == 1 else 'groups'} ahead of you"
+            position = f"You are number {place} of {in_line} in line"
     elif status == "called":
         headline = "You're up."
         subline = f"{court} is now available."
@@ -268,7 +267,7 @@ def describe(t):
         position = "You left the queue"
 
     return {"status": status, "status_label": STATUS_LABELS[status],
-            "ahead": ahead, "position": position, "headline": headline,
+            "place": place, "in_line": in_line, "position": position, "headline": headline,
             "subline": subline, "banner": banner,
             "can_leave": status in ACTIVE}
 
@@ -279,13 +278,9 @@ def staff_data():
     if selected not in [c.id for c in courts]:
         selected = None
 
-    # One query for every active ticket of this game, in the order groups joined.
-    stmt = (db.select(Ticket)
-            .where(Ticket.court_id.in_([c.id for c in courts]),
-                   Ticket.status.in_(ACTIVE))
-            .options(selectinload(Ticket.court))
-            .order_by(Ticket.court_id, Ticket.number))
-    active = db.session.scalars(stmt).all()
+    # One joined query (tickets, courts, games) for every active ticket of this game.
+    # The count bar needs every court, so the court filter is applied below, not in SQL.
+    active = waiting_list(g.game.id)
 
     # How many tickets each court has ever had, so the delete warning can be exact.
     stmt = (db.select(Ticket.court_id, func.count())
@@ -295,9 +290,9 @@ def staff_data():
 
     all_data = []
     for c in courts:
-        queue = [t for t in active if t.court_id == c.id]
+        queue = [t for t in active if t["court_id"] == c.id]
         all_data.append({"service": c, "tickets": queue,
-                         "waiting": sum(1 for t in queue if t.status == "waiting"),
+                         "waiting": sum(1 for t in queue if t["status"] == "waiting"),
                          "total": history.get(c.id, 0)})
     shown = [c for c in all_data if selected in (None, c["service"].id)]
     return {"all_courts": all_data, "shown": shown, "selected": selected}
@@ -523,6 +518,13 @@ def staff_live():
     return render_template("_staff_live.html", **staff_data())
 
 
+@app.get("/g/<code>/staff/reports")
+@staff_only
+def staff_reports():
+    return render_template("reports.html", days=daily_summary(g.game.id),
+                           courts=courts_today(g.game.id), left=left_report(g.game.id))
+
+
 @app.post("/g/<code>/staff/invite")
 @owner_only
 def staff_invite():
@@ -577,16 +579,10 @@ def staff_action(ticket_id, action):
 @staff_only
 def staff_call_next(service_id):
     court = game_court_or_404(service_id)
-    stmt = (db.select(Ticket)
-            .where(Ticket.court_id == court.id, Ticket.status == "waiting")
-            .order_by(Ticket.number).limit(1))
-    t = db.session.scalar(stmt)
+    t = call_next(court.id)  # locks the row, so two staff never get the same group
     if t is None:
         flash(f"No one is waiting on {court.name}.", "warning")
     else:
-        t.status = "called"
-        t.called_at = func.now()
-        db.session.commit()
         flash(f"Called {ticket_code(t)} ({t.group_name}) on {court.name}.", "success")
     return back_to_dashboard()
 
@@ -700,3 +696,4 @@ def seed():
 
 if __name__ == "__main__":
     app.run(debug=True)
+    

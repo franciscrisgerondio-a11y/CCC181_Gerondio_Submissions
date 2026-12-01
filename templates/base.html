@@ -50,6 +50,11 @@
                {% if request.endpoint in ('staff_dashboard', 'services_list') %}aria-current="page"{% endif %}
                href="{{ url_for('staff_dashboard') }}">Staff</a>
           </li>
+          <li class="nav-item">
+            <a class="nav-link {% if request.endpoint == 'staff_reports' %}active{% endif %}"
+               {% if request.endpoint == 'staff_reports' %}aria-current="page"{% endif %}
+               href="{{ url_for('staff_reports') }}">Reports</a>
+          </li>
           {% endif %}
         </ul>
       </nav>
