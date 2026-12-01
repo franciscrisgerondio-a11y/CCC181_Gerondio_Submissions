@@ -9,10 +9,11 @@ from flask import (Flask, abort, flash, g, has_request_context, redirect,
 from flask_migrate import Migrate
 from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.orm import joinedload
 
 from codes import looks_like_code, new_code
 from models import Court, Game, GameStaff, Ticket, Visitor, db
+from queries import waiting_list
 
 load_dotenv()
 
@@ -279,13 +280,9 @@ def staff_data():
     if selected not in [c.id for c in courts]:
         selected = None
 
-    # One query for every active ticket of this game, in the order groups joined.
-    stmt = (db.select(Ticket)
-            .where(Ticket.court_id.in_([c.id for c in courts]),
-                   Ticket.status.in_(ACTIVE))
-            .options(selectinload(Ticket.court))
-            .order_by(Ticket.court_id, Ticket.number))
-    active = db.session.scalars(stmt).all()
+    # One joined query (tickets, courts, games) for every active ticket of this game.
+    # The count bar needs every court, so the court filter is applied below, not in SQL.
+    active = waiting_list(g.game.id)
 
     # How many tickets each court has ever had, so the delete warning can be exact.
     stmt = (db.select(Ticket.court_id, func.count())
@@ -295,9 +292,9 @@ def staff_data():
 
     all_data = []
     for c in courts:
-        queue = [t for t in active if t.court_id == c.id]
+        queue = [t for t in active if t["court_id"] == c.id]
         all_data.append({"service": c, "tickets": queue,
-                         "waiting": sum(1 for t in queue if t.status == "waiting"),
+                         "waiting": sum(1 for t in queue if t["status"] == "waiting"),
                          "total": history.get(c.id, 0)})
     shown = [c for c in all_data if selected in (None, c["service"].id)]
     return {"all_courts": all_data, "shown": shown, "selected": selected}
@@ -700,3 +697,4 @@ def seed():
 
 if __name__ == "__main__":
     app.run(debug=True)
+    

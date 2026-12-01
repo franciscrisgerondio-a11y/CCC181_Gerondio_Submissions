@@ -61,7 +61,7 @@
           <tbody>
             {% for t in c.tickets %}
               <tr>
-                <td><span class="num-chip">{{ t|ticket_code }}</span></td>
+                <td><span class="num-chip">{{ t.code }}</span></td>
                 <td class="w-100">
                   <div class="fw-bold">{{ t.group_name }}</div>
                   <div class="text-muted-pb small">{{ t.players }} players</div>
@@ -73,30 +73,30 @@
                           action="{{ url_for('staff_action', ticket_id=t.id, action='serve') }}">
                       <input type="hidden" name="filter" value="{{ selected or '' }}">
                       <button type="submit" class="btn btn-primary" data-key="serve-{{ t.id }}"
-                              aria-label="Mark ticket {{ t|ticket_code }} as served">Serve</button>
+                              aria-label="Mark ticket {{ t.code }} as served">Serve</button>
                     </form>
                   {% else %}
                     <form method="post"
                           action="{{ url_for('staff_action', ticket_id=t.id, action='call') }}">
                       <input type="hidden" name="filter" value="{{ selected or '' }}">
                       <button type="submit" class="btn btn-ink" data-key="call-{{ t.id }}"
-                              aria-label="Call ticket {{ t|ticket_code }}">Call</button>
+                              aria-label="Call ticket {{ t.code }}">Call</button>
                     </form>
                   {% endif %}
                   <form method="post"
                         action="{{ url_for('staff_action', ticket_id=t.id, action='no-show') }}">
                     <input type="hidden" name="filter" value="{{ selected or '' }}">
                     <button type="submit" class="btn btn-ghost" data-key="noshow-{{ t.id }}"
-                            aria-label="Mark ticket {{ t|ticket_code }} as no show">No show</button>
+                            aria-label="Mark ticket {{ t.code }} as no show">No show</button>
                   </form>
                   <form method="post"
                         action="{{ url_for('delete_ticket', ticket_id=t.id) }}"
-                        data-confirm-title="Delete ticket {{ t|ticket_code }}?"
+                        data-confirm-title="Delete ticket {{ t.code }}?"
                         data-confirm-ok="Yes, delete ticket"
                         data-confirm="{{ t.group_name }} ({{ t.players }} players) will be removed from the queue for good. This cannot be undone. If they just did not show up, use No show instead.">
                     <input type="hidden" name="filter" value="{{ selected or '' }}">
                     <button type="submit" class="btn btn-outline-danger-pb" data-key="delete-{{ t.id }}"
-                            aria-label="Delete ticket {{ t|ticket_code }}">Delete</button>
+                            aria-label="Delete ticket {{ t.code }}">Delete</button>
                   </form>
                 </div></td>
               </tr>
