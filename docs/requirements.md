@@ -22,10 +22,10 @@
 | FR-10 | My place updates by itself and shows when the group is called, without a refresh. | Must | No | Built (Week 3) |
 | FR-11 | An organizer can add, rename and switch off a court. | Must | **Yes** | Built (Week 4) |
 | FR-12 | An organizer can delete a ticket created by mistake. | Should | **Yes** | Built (Week 4) |
-| FR-13 ★ | An organizer can see how many groups left before being served, per court, per day. | Should | **Yes** | This week |
+| FR-13 ★ | An organizer can see how many groups left before being served, per court, per day. | Should | **Yes** | Built (Week 6) |
 | FR-14 | A player can switch the page to a larger text size. | Could | No | Later |
-| FR-15 | An organizer can open a Reports page with a daily summary (joined, served, no show, left) and today's tickets and average wait for every court. | Should | **Yes** | This week |
-| FR-16 | Other apps can join a line, read tickets and change their status through a documented JSON API that follows the same rules as the web pages. | Must | **Yes** | This week |
+| FR-15 | An organizer can open a Reports page with a daily summary (joined, served, no show, left) and today's tickets and average wait for every court. | Should | **Yes** | Built (Week 6) |
+| FR-16 | Other apps can join a line, read tickets and change their status through a documented JSON API that follows the same rules as the web pages. | Must | **Yes** | Built (Week 6) |
 
 ## Non-functional requirements
 
