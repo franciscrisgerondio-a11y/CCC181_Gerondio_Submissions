@@ -10,7 +10,8 @@ from sqlalchemy.orm import joinedload
 from werkzeug.exceptions import HTTPException
 
 from models import Court, Ticket, Visitor, db
-from queries import call_next, daily_summary, queue_position
+from queries import (call_next, change_ticket_status, close_court, daily_summary,
+                     join_queue, lock_court, lock_ticket, queue_position, queue_positions)
 
 api = Blueprint("api", __name__, url_prefix="/api/v1")
 
@@ -84,9 +85,9 @@ def court_json(c, waiting):
             "waiting": waiting}
 
 
-def ticket_json(t, full=False):
+def ticket_json(t, full=False, *, position=(None, None)):
     """Decide exactly which fields leave the server. The group name is for staff and the owner."""
-    position, in_line = queue_position(t.id)
+    place, in_line = position
     body = {
         "id": t.id,
         "code": f"C{t.court.number}-{t.number:03d}",
@@ -95,7 +96,7 @@ def ticket_json(t, full=False):
         "court": t.court.name,
         "number": t.number,
         "players": t.players,
-        "position": position,
+        "position": place,
         "in_line": in_line,
         "created_at": t.created_at.isoformat(),
         "called_at": t.called_at.isoformat() if t.called_at else None,
@@ -154,7 +155,9 @@ def list_tickets():
     items = db.session.scalars(
         base.options(joinedload(Ticket.court))
         .order_by(Ticket.court_id, Ticket.number).limit(limit).offset(offset)).all()
-    return {"items": [ticket_json(t, full=True) for t in items],
+    positions = queue_positions(items)
+    return {"items": [ticket_json(t, full=True, position=positions.get(t.id, (None, None)))
+                      for t in items],
             "total": total, "limit": limit, "offset": offset}
 
 
@@ -163,16 +166,10 @@ def get_ticket(ticket_id):
     t = game_ticket_or_404(ticket_id)
     if t is None:
         return problem(404, "Not Found")
-    return ticket_json(t, full=can_see_full(t))
+    return ticket_json(t, full=can_see_full(t), position=queue_position(t))
 
 
 # ---------- create, change, delete tickets ----------
-
-# status -> statuses it can move to. The same rules as the web pages.
-NEXT = {"waiting": {"called", "no-show", "left"},
-        "called": {"served", "no-show", "left"}}
-ACTIVE = ("waiting", "called")
-
 
 def json_body():
     data = request.get_json(silent=True)
@@ -181,14 +178,6 @@ def json_body():
 
 def is_int(value):
     return isinstance(value, int) and not isinstance(value, bool)  # True is an int in Python
-
-
-def get_court(court_id):
-    """A court of this game that has not been deleted, or None."""
-    c = db.session.get(Court, court_id)
-    if c is None or c.game_id != g.game.id or c.deleted_at is not None:
-        return None
-    return c
 
 
 def validate_ticket(data):
@@ -203,7 +192,7 @@ def validate_ticket(data):
     if not is_int(court_id):
         errors["court_id"] = "Required integer."
     else:
-        court = get_court(court_id)
+        court = lock_court(g.game.id, court_id)
         if court is None or not court.active:
             errors["court_id"] = "No such court."
             court = None
@@ -228,72 +217,42 @@ def create_ticket():
     errors, court, visitor = validate_ticket(data)
     if errors:
         return problem(422, "Invalid ticket.", errors)
-    for _ in range(3):
-        v = visitor or Visitor()  # a new browser or app gets a new token
-        if visitor is not None:
-            existing = db.session.scalar(db.select(Ticket).where(
-                Ticket.visitor_id == visitor.id, Ticket.court_id == court.id,
-                Ticket.status.in_(ACTIVE)))
-            if existing:
-                return problem(409, f"This visitor already has ticket {existing.id} on {court.name}.")
-        last = db.session.scalar(db.select(func.max(Ticket.number)).where(Ticket.court_id == court.id))
-        t = Ticket(court=court, visitor=v, number=(last or 0) + 1,
-                   group_name=data["group_name"].strip(), players=data["players"])
-        db.session.add(t)
-        try:
-            db.session.commit()
-        except IntegrityError:
-            db.session.rollback()  # another request took this number, so try again
-            if visitor is not None:
-                court = db.session.get(Court, court.id)
-                visitor = db.session.get(Visitor, visitor.id)
-            continue
-        body = ticket_json(t, full=True)
-        body["visitor_token"] = str(t.visitor.token)
-        return body, 201, {"Location": url_for("api.get_ticket", ticket_id=t.id)}
-    return problem(409, "Could not save the ticket. Please try again.")
+    t, created = join_queue(court, visitor, data["group_name"].strip(), data["players"])
+    if not created:
+        return problem(409, f"This visitor already has ticket {t.id} on {court.name}.")
+    body = ticket_json(t, full=True, position=queue_position(t))
+    body["visitor_token"] = str(t.visitor.token)
+    return body, 201, {"Location": url_for("api.get_ticket", ticket_id=t.id)}
 
 
 @api.patch("/games/<code>/tickets/<int:ticket_id>")
 def update_ticket(ticket_id):
-    t = db.session.get(Ticket, ticket_id, with_for_update=True)  # two changes can not collide
-    if t is None or t.court.game_id != g.game.id:
-        db.session.rollback()
+    t = lock_ticket(g.game.id, ticket_id)
+    if t is None:
         return problem(404, "Not Found")
     data = json_body()
     if data is None:
-        db.session.rollback()
         return problem(400, "Body must be a JSON object.")
     new = data.get("status")
     if new is None:
-        db.session.rollback()
         return problem(422, "Invalid change.", {"status": "Required."})
-    if new not in STATUSES:
-        db.session.rollback()
+    if not isinstance(new, str) or new not in STATUSES:
         return problem(422, "Invalid change.", {"status": f"Must be one of {sorted(STATUSES)}."})
     # Leaving is for the group that owns the ticket. Everything else is for staff.
     visitor = api_visitor()
     owner = visitor is not None and visitor.id == t.visitor_id
     if not (owner if new == "left" else is_api_staff()):
-        db.session.rollback()
         who = "the ticket owner (X-Visitor-Token)" if new == "left" else "staff (X-Staff-Code)"
         return problem(403, f"Only {who} can do this.")
-    if new not in NEXT.get(t.status, set()):
-        db.session.rollback()
+    if not change_ticket_status(t, new):
         return problem(409, f"Cannot go from {t.status} to {new}.")
-    t.status = new
-    if new == "called":
-        t.called_at = func.now()
-    else:
-        t.closed_at = func.now()
-    db.session.commit()
     return ticket_json(t, full=True)
 
 
 @api.delete("/games/<code>/tickets/<int:ticket_id>")
 @staff_required
 def delete_ticket(ticket_id):
-    t = game_ticket_or_404(ticket_id)
+    t = lock_ticket(g.game.id, ticket_id)
     if t is None:
         return problem(404, "Not Found")
     db.session.delete(t)  # a hard delete, for tickets made by mistake
@@ -304,7 +263,7 @@ def delete_ticket(ticket_id):
 @api.post("/games/<code>/courts/<int:court_id>/call-next")
 @staff_required
 def api_call_next(court_id):
-    court = get_court(court_id)
+    court = lock_court(g.game.id, court_id, shared=True)
     if court is None:
         return problem(404, "Not Found")
     t = call_next(court.id)  # the same locking query as the web page
@@ -358,7 +317,7 @@ def create_court():
 @api.patch("/games/<code>/courts/<int:court_id>")
 @staff_required
 def update_court(court_id):
-    c = get_court(court_id)
+    c = lock_court(g.game.id, court_id)
     if c is None:
         return problem(404, "Not Found")
     data = json_body()
@@ -392,16 +351,10 @@ def update_court(court_id):
 @api.delete("/games/<code>/courts/<int:court_id>")
 @staff_required
 def delete_court(court_id):
-    c = get_court(court_id)
+    c = lock_court(g.game.id, court_id)
     if c is None:
         return problem(404, "Not Found")
-    # Same as the web page: groups still in line are closed out, every row stays for reports.
-    db.session.execute(db.update(Ticket)
-                       .where(Ticket.court_id == c.id, Ticket.status.in_(ACTIVE))
-                       .values(status="left", closed_at=func.now()))
-    c.deleted_at = func.now()
-    c.active = False
-    db.session.commit()
+    close_court(c)
     return "", 204
 
 

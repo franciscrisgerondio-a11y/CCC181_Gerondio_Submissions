@@ -33,6 +33,18 @@ SELECT nb.court_id, vs.id, nb.number, 'Group ' || nb.n, 2 + 2 * (random() < 0.5)
             THEN nb.created_at + random() * INTERVAL '20 minutes' END
 FROM numbered nb JOIN vs ON vs.rn = nb.n;
 
+UPDATE courts c
+SET last_ticket_number = issued.last_number
+FROM (
+    SELECT t.court_id, MAX(t.number) AS last_number
+    FROM tickets t
+    JOIN courts c ON c.id = t.court_id
+    JOIN games g ON g.id = c.game_id
+    WHERE g.code = 'PERFTEST'
+    GROUP BY t.court_id
+) AS issued
+WHERE c.id = issued.court_id;
+
 ANALYZE tickets;
 ANALYZE courts;
 ANALYZE visitors;

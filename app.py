@@ -13,13 +13,16 @@ from sqlalchemy.orm import joinedload
 
 from codes import looks_like_code, new_code
 from models import Court, Game, GameStaff, Ticket, Visitor, db
-from queries import (call_next, courts_today, daily_summary, left_report,
-                     queue_position, waiting_list)
+from queries import (ACTIVE, call_next, change_ticket_status, close_court,
+                     courts_today, daily_summary, join_queue, left_report,
+                     lock_court, lock_ticket, queue_position, waiting_list)
 
 load_dotenv()
 
 app = Flask(__name__)
-app.secret_key = "dev-only-change-me"  # Week 11 moves this into an environment variable
+app.secret_key = os.environ.get("SECRET_KEY")
+if not app.secret_key:
+    raise RuntimeError("Set SECRET_KEY in .env or the environment. See README.md.")
 app.config["SQLALCHEMY_DATABASE_URI"] = os.environ["DATABASE_URL"]
 app.config["SQLALCHEMY_ECHO"] = os.environ.get("SQLALCHEMY_ECHO") == "1"
 
@@ -32,14 +35,7 @@ app.register_blueprint(api)
 
 STATUS_LABELS = {"waiting": "Waiting", "called": "Called", "served": "Served",
                  "no-show": "No show", "left": "Left"}
-ACTIVE = ("waiting", "called")
-
-# action -> (statuses it is allowed from, new status)
-ACTIONS = {
-    "call": ({"waiting"}, "called"),
-    "serve": ({"called"}, "served"),
-    "no-show": ({"waiting", "called"}, "no-show"),
-}
+ACTIONS = {"call": "called", "serve": "served", "no-show": "no-show"}
 
 PH_TIME = timezone(timedelta(hours=8))  # Philippine time has no daylight saving
 
@@ -97,15 +93,15 @@ def waiting_total():
     return db.session.scalar(stmt)
 
 
-def game_court_or_404(court_id):
-    court = db.session.get(Court, court_id) if court_id else None
-    if court is None or court.game_id != g.game.id or court.deleted_at is not None:
+def game_court_or_404(court_id, *, shared=False):
+    court = lock_court(g.game.id, court_id, shared=shared)
+    if court is None:
         abort(404)
     return court
 
 
-def game_ticket_or_404(ticket_id):
-    t = db.session.get(Ticket, ticket_id)
+def game_ticket_or_404(ticket_id, *, for_update=False):
+    t = lock_ticket(g.game.id, ticket_id) if for_update else db.session.get(Ticket, ticket_id)
     if t is None or t.court.game_id != g.game.id:
         abort(404)
     return t
@@ -235,7 +231,7 @@ def describe(t):
     """The words My place shows for a ticket in each status."""
     court = t.court.name
     # The place comes from a window function in the database and is never stored.
-    place, in_line = queue_position(t.id) if t.status == "waiting" else (None, None)
+    place, in_line = queue_position(t)
     status = t.status
     banner = ""
 
@@ -405,9 +401,7 @@ def join():
     name = form.get("name", "").strip()
     service_id = form.get("service_id", type=int)
     players = form.get("players", type=int)
-    court = db.session.get(Court, service_id) if service_id else None
-    if court is not None and (court.game_id != g.game.id or court.deleted_at is not None):
-        court = None  # a court from another game, or a deleted one, is the same as no court
+    court = lock_court(g.game.id, service_id) if service_id else None
 
     errors = {}
     if not name:
@@ -425,39 +419,16 @@ def join():
                                waiting_total=waiting_total(),
                                form=form, errors=errors), 400
 
-    visitor = ensure_visitor()
-
-    for _ in range(3):
-        # One active ticket per court for each browser. This also stops double taps.
-        existing = db.session.scalar(
-            db.select(Ticket).where(Ticket.visitor_id == visitor.id,
-                                    Ticket.court_id == court.id,
-                                    Ticket.status.in_(ACTIVE)))
-        if existing:
-            flash(f"You already have {ticket_code(existing)} on {court.name}. "
-                  f"Here is your place.", "warning")
-            return redirect(url_for("ticket", ticket_id=existing.id))
-
-        # Numbers count up inside one court and are never reused.
-        last = db.session.scalar(
-            db.select(func.max(Ticket.number)).where(Ticket.court_id == court.id))
-        ticket = Ticket(court=court, visitor=visitor, number=(last or 0) + 1,
-                        group_name=name, players=players)
-        db.session.add(ticket)
-        try:
-            db.session.commit()
-        except IntegrityError:
-            # Another request took this number, or a double tap made a second ticket.
-            # The session must be rolled back before it can be used again.
-            db.session.rollback()
-            continue
-
+    visitor = current_visitor()
+    ticket, created = join_queue(court, visitor, name, players)
+    if created:
+        if visitor is None:
+            session["visitor_token"] = str(ticket.visitor.token)
         flash(f"You joined the queue. Your ticket is {ticket_code(ticket)}.", "success")
-        return redirect(url_for("ticket", ticket_id=ticket.id))
-
-    flash("Something went wrong saving your ticket. Please try again.", "danger")
-    return render_template("join.html", services=courts_with_counts(),
-                           waiting_total=waiting_total(), form=form, errors={}), 409
+    else:
+        flash(f"You already have {ticket_code(ticket)} on {court.name}. "
+              f"Here is your place.", "warning")
+    return redirect(url_for("ticket", ticket_id=ticket.id))
 
 
 @app.get("/g/<code>/queue/<int:ticket_id>")
@@ -487,15 +458,12 @@ def my_tickets_partial():
 
 @app.post("/g/<code>/queue/<int:ticket_id>/leave")
 def leave(ticket_id):
-    t = game_ticket_or_404(ticket_id)
+    t = game_ticket_or_404(ticket_id, for_update=True)
     visitor = current_visitor()
     if visitor is None or t.visitor_id != visitor.id:
         abort(403)
-    if t.status not in ACTIVE:
+    if not change_ticket_status(t, "left"):
         return redirect(url_for("ticket", ticket_id=ticket_id))
-    t.status = "left"  # soft delete: the row stays for reports (FR-13)
-    t.closed_at = func.now()
-    db.session.commit()
     flash(f"You left the queue. {ticket_code(t)} is released.", "info")
 
     others = [x for x in my_tickets() if x.status in ACTIVE]
@@ -546,7 +514,7 @@ def staff_invite():
 @app.post("/g/<code>/staff/tickets/<int:ticket_id>/delete")
 @staff_only
 def delete_ticket(ticket_id):
-    t = game_ticket_or_404(ticket_id)
+    t = game_ticket_or_404(ticket_id, for_update=True)
     code = ticket_code(t)
     db.session.delete(t)  # hard delete: the row is gone for good
     db.session.commit()
@@ -557,20 +525,14 @@ def delete_ticket(ticket_id):
 @app.post("/g/<code>/staff/tickets/<int:ticket_id>/<action>")
 @staff_only
 def staff_action(ticket_id, action):
-    if action not in ACTIONS:
+    new_status = ACTIONS.get(action)
+    if new_status is None:
         abort(404)
-    t = game_ticket_or_404(ticket_id)
-    allowed_from, new_status = ACTIONS[action]
-    if t.status not in allowed_from:
+    t = game_ticket_or_404(ticket_id, for_update=True)
+    if not change_ticket_status(t, new_status):
         flash(f"{ticket_code(t)} is {STATUS_LABELS[t.status].lower()}, "
               f"so that action is not available.", "warning")
         return back_to_dashboard()
-    t.status = new_status
-    if new_status == "called":
-        t.called_at = func.now()  # the database fills in the time
-    else:
-        t.closed_at = func.now()
-    db.session.commit()
     flash(f"{ticket_code(t)} ({t.group_name}) marked {STATUS_LABELS[new_status].lower()}.", "info")
     return back_to_dashboard()
 
@@ -578,7 +540,7 @@ def staff_action(ticket_id, action):
 @app.post("/g/<code>/staff/courts/<int:service_id>/call-next")
 @staff_only
 def staff_call_next(service_id):
-    court = game_court_or_404(service_id)
+    court = game_court_or_404(service_id, shared=True)
     t = call_next(court.id)  # locks the row, so two staff never get the same group
     if t is None:
         flash(f"No one is waiting on {court.name}.", "warning")
@@ -666,13 +628,7 @@ def service_delete(service_id):
     closed out, and every ticket row stays in the database for reports."""
     court = game_court_or_404(service_id)
     name = court.name
-    closed = db.session.execute(
-        db.update(Ticket)
-        .where(Ticket.court_id == court.id, Ticket.status.in_(ACTIVE))
-        .values(status="left", closed_at=func.now())).rowcount
-    court.deleted_at = func.now()
-    court.active = False
-    db.session.commit()
+    closed = close_court(court)
     extra = (f" {closed} {'group' if closed == 1 else 'groups'} still in line "
              f"{'was' if closed == 1 else 'were'} removed.") if closed else ""
     flash(f"Court \u201c{name}\u201d deleted.{extra}", "warning")
@@ -696,4 +652,3 @@ def seed():
 
 if __name__ == "__main__":
     app.run(debug=True)
-    

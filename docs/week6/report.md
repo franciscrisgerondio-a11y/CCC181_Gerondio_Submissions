@@ -1,5 +1,7 @@
 # Week 6 report: PivotPB queries, reports and REST API
 
+The SQL examples, test results, and reflection below describe the Week 6 submission. The current app uses per-court ticket counters, looks up positions in batches, and returns every qualifying court and day in the 14-day departure report. See the [current setup instructions](../../README.md#run-it) for the Flask signing key and migration.
+
 ## 1. Title details
 
 | | |

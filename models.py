@@ -47,6 +47,7 @@ class Court(db.Model):
     id: Mapped[int] = mapped_column(primary_key=True)
     game_id: Mapped[int] = mapped_column(ForeignKey("games.id", ondelete="CASCADE"))
     number: Mapped[int]  # 1, 2, 3 inside its own game, used in ticket codes like C2-001
+    last_ticket_number: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     name: Mapped[str] = mapped_column(String(40))
     active: Mapped[bool] = mapped_column(default=True, server_default=true())
     # Set when staff press Delete court. The row and its tickets stay for reports.

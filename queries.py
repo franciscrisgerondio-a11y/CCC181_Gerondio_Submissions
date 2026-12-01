@@ -1,13 +1,20 @@
-"""SQL queries for the queue, written with text() and named parameters."""
-from sqlalchemy import text
+"""Queries and shared transactions for the court queues."""
+from sqlalchemy import func, text
 
-from models import Ticket, db
+from models import Court, Ticket, Visitor, db
+
+ACTIVE = ("waiting", "called")
+NEXT_STATUS = {
+    "waiting": {"called", "no-show", "left"},
+    "called": {"served", "no-show", "left"},
+}
 
 WAITING_LIST = text("""
     SELECT t.id,
            t.court_id,
            t.number,
-           'C' || CAST(c.number AS text) || '-' || lpad(CAST(t.number AS text), 3, '0') AS code,
+           'C' || CAST(c.number AS text) || '-' ||
+               lpad(CAST(t.number AS text), greatest(3, length(CAST(t.number AS text))), '0') AS code,
            c.name AS court,
            t.group_name,
            t.players,
@@ -37,22 +44,26 @@ def waiting_list(game_id, court_id=None):
         WAITING_LIST, {"game_id": game_id, "court_id": court_id}).mappings().all()
 
 
-POSITION = text("""
-    WITH line AS (
-        SELECT id,
-               ROW_NUMBER() OVER (PARTITION BY court_id ORDER BY number) AS place,
-               COUNT(*)     OVER (PARTITION BY court_id)                 AS in_line
-        FROM tickets
-        WHERE status = 'waiting'
+def queue_positions(tickets):
+    """Look up positions for the requested tickets within their full court queues."""
+    waiting = [t for t in tickets if t.status == "waiting"]
+    if not waiting:
+        return {}
+    line = (
+        db.select(
+            Ticket.id,
+            func.row_number().over(partition_by=Ticket.court_id, order_by=Ticket.number).label("place"),
+            func.count().over(partition_by=Ticket.court_id).label("in_line"),
+        )
+        .where(Ticket.status == "waiting", Ticket.court_id.in_({t.court_id for t in waiting}))
+        .subquery()
     )
-    SELECT place, in_line FROM line WHERE id = :ticket_id
-""")
+    rows = db.session.execute(db.select(line).where(line.c.id.in_([t.id for t in waiting])))
+    return {row.id: (row.place, row.in_line) for row in rows}
 
 
-def queue_position(ticket_id):
-    """Return (place, in_line) for a waiting ticket, or (None, None) if it is not waiting."""
-    row = db.session.execute(POSITION, {"ticket_id": ticket_id}).first()
-    return (row.place, row.in_line) if row else (None, None)
+def queue_position(ticket):
+    return queue_positions([ticket]).get(ticket.id, (None, None))
 
 
 DAILY_SUMMARY = text("""
@@ -113,16 +124,75 @@ LEFT_REPORT = text("""
     WHERE c.game_id = :game_id
       AND t.created_at >= ((now() AT TIME ZONE 'Asia/Manila')::date - 13)::timestamp
                           AT TIME ZONE 'Asia/Manila'
+      AND t.created_at < ((now() AT TIME ZONE 'Asia/Manila')::date + 1)::timestamp
+                         AT TIME ZONE 'Asia/Manila'
     GROUP BY 1, c.id, c.number, c.name
     HAVING COUNT(*) FILTER (WHERE t.status = 'left') > 0
     ORDER BY day DESC, c.number
-    LIMIT 14
 """)
 
 
 def left_report(game_id):
     """FR-13: groups that left before being served, per court, per day."""
     return db.session.execute(LEFT_REPORT, {"game_id": game_id}).mappings().all()
+
+
+def lock_court(game_id, court_id, *, shared=False):
+    """Lock a live court before changing its availability or queue membership."""
+    stmt = (db.select(Court)
+            .where(Court.id == court_id, Court.game_id == game_id, Court.deleted_at.is_(None))
+            .with_for_update(read=shared)
+            .execution_options(populate_existing=True))
+    return db.session.scalar(stmt)
+
+
+def lock_ticket(game_id, ticket_id):
+    stmt = (db.select(Ticket).join(Court)
+            .where(Ticket.id == ticket_id, Court.game_id == game_id)
+            .with_for_update(of=Ticket)
+            .execution_options(populate_existing=True))
+    return db.session.scalar(stmt)
+
+
+def join_queue(court, visitor, group_name, players):
+    """Issue a number while holding the court lock, or return the visitor's active ticket."""
+    if visitor is not None:
+        existing = db.session.scalar(db.select(Ticket).where(
+            Ticket.visitor_id == visitor.id, Ticket.court_id == court.id,
+            Ticket.status.in_(ACTIVE)))
+        if existing is not None:
+            return existing, False
+
+    court.last_ticket_number += 1
+    ticket = Ticket(court=court, visitor=visitor or Visitor(), number=court.last_ticket_number,
+                    group_name=group_name, players=players)
+    db.session.add(ticket)
+    db.session.commit()
+    return ticket, True
+
+
+def change_ticket_status(ticket, status):
+    """Apply the same transition rules to every action on a locked ticket."""
+    if status not in NEXT_STATUS.get(ticket.status, ()):
+        return False
+    ticket.status = status
+    if status == "called":
+        ticket.called_at = func.now()
+    else:
+        ticket.closed_at = func.now()
+    db.session.commit()
+    return True
+
+
+def close_court(court):
+    """Close a locked court and its active tickets in one transaction."""
+    closed = db.session.execute(db.update(Ticket)
+                               .where(Ticket.court_id == court.id, Ticket.status.in_(ACTIVE))
+                               .values(status="left", closed_at=func.now())).rowcount
+    court.deleted_at = func.now()
+    court.active = False
+    db.session.commit()
+    return closed
 
 
 def call_next(court_id):
@@ -135,7 +205,5 @@ def call_next(court_id):
     t = db.session.scalars(stmt).first()
     if t is None:
         return None
-    t.status = "called"
-    t.called_at = db.func.now()
-    db.session.commit()
+    change_ticket_status(t, "called")
     return t

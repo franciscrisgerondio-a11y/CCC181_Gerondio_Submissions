@@ -26,7 +26,13 @@ You need Python 3.11 or newer and Docker.
 cp .env.example .env            # Windows: copy .env.example .env
 ```
 
-Open `.env` and set your own password in both `POSTGRES_PASSWORD` and `DATABASE_URL`. Then:
+Open `.env` and set your own password in both `POSTGRES_PASSWORD` and `DATABASE_URL`. Generate a signing key and paste the output into `SECRET_KEY` in `.env`.
+
+```bash
+python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+Then:
 
 ```bash
 docker compose up -d            # start PostgreSQL, wait until "healthy" in: docker compose ps
@@ -48,7 +54,8 @@ Use `docker compose down` to stop the database and keep the data. `docker compos
 * **Staff access is by code, not by account.** The browser's cookie remembers who is the owner or staff, so clearing cookies or switching browsers loses that access (the owner can invite again with a new staff code). Real staff login comes in Week 11 (issue "Protect staff routes (Week 11)").
 * **A game code is a shared secret.** Anyone with the game code can join as a player. There is no limit on wrong guesses yet. Codes are 8 characters from 62 letters and numbers, which is about 218 trillion combinations.
 * **Existing data.** The migration moves courts and tickets from before games existed into one ownerless game with new codes. Run `flask --app app seed` or query the `games` table to see them.
-* **The secret key is a development value.** Week 11 moves it into an environment variable.
+* **Keep `SECRET_KEY` stable and private.** Flask uses it to sign browser cookies. Switching from the old development key or changing the key signs browsers out, so they lose their cookie-based game ownership and ticket access. API tokens and staff codes remain valid.
+* **Ticket counters.** Run `flask --app app db upgrade` before starting this version. For existing courts, the migration starts the counter at the highest ticket number still in the database.
 * **The database password is not in Git.** It lives in `.env`, which is ignored. `.env.example` shows the variables the app needs.
 * **Each browser keeps its own tickets.** A browser gets a random token in its cookie, and a player can hold one active ticket per court. Only the browser that joined can leave that ticket.
 
